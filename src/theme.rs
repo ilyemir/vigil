@@ -1,62 +1,124 @@
 use egui::{Color32, CornerRadius, FontData, FontDefinitions, FontFamily, Stroke, Visuals};
 use std::sync::Arc;
 
-/// Cozy dark pixel-art RPG color palettes designed for zero eye strain during long study sessions.
+/// Five low-strain 16-bit pixel-art worlds. Each palette derives its single accent
+/// from the primary light source inside its scene (`DESIGN.md`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ThemeKind {
     #[default]
-    GeceKampi,
-    BuyuluOrman,
+    Knight,
+    Cat,
+    Cyberpunk,
+    Station,
+    Library,
 }
 
 impl ThemeKind {
-    pub fn toggle(self) -> Self {
-        match self {
-            Self::GeceKampi => Self::BuyuluOrman,
-            Self::BuyuluOrman => Self::GeceKampi,
-        }
+    pub const ALL: [Self; 5] = [
+        Self::Knight,
+        Self::Cat,
+        Self::Cyberpunk,
+        Self::Station,
+        Self::Library,
+    ];
+
+    pub fn next(self) -> Self {
+        let idx = Self::ALL.iter().position(|&t| t == self).unwrap_or(0);
+        Self::ALL[(idx + 1) % Self::ALL.len()]
     }
 
     pub fn label_tr(self) -> &'static str {
         match self {
-            Self::GeceKampi => "Gece Kampı",
-            Self::BuyuluOrman => "Büyülü Orman",
+            Self::Knight => "Şövalye",
+            Self::Cat => "Kedi",
+            Self::Cyberpunk => "Night City",
+            Self::Station => "İstasyon",
+            Self::Library => "Kütüphane",
+        }
+    }
+
+    #[cfg(test)]
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Knight => "knight",
+            Self::Cat => "cat",
+            Self::Cyberpunk => "cyberpunk",
+            Self::Station => "station",
+            Self::Library => "library",
         }
     }
 
     pub fn palette(self) -> Palette {
         match self {
-            Self::GeceKampi => Palette {
-                chassis: hex("#100D18"),
-                panel: hex("#181526"),
-                elevated: hex("#231E36"),
-                hairline: hex("#3B3254"),
-                text_primary: hex("#F2E9D8"),
-                text_secondary: hex("#A99EC0"),
-                text_muted: hex("#6E6486"),
-                accent_sweep: hex("#F28C38"),
-                deep_flow: hex("#F7D053"),
-                rattrapante: hex("#7BD88F"),
-                break_accent: hex("#E0625E"),
-                scope_bg: hex("#0C0A13"),
-                bevel_hi: hex("#574A7A"),
-                bevel_lo: hex("#0B0911"),
+            Self::Knight => Palette {
+                chassis: hex("#121114"),
+                panel: hex("#19181D"),
+                elevated: hex("#24222A"),
+                hairline: hex("#34323B"),
+                text_primary: hex("#EDE5D6"),
+                text_secondary: hex("#B2AA9C"),
+                text_muted: hex("#8B8477"),
+                accent_sweep: hex("#F09B36"),
+                deep_flow: hex("#F7CE52"),
+                rattrapante: hex("#7DC47F"),
+                break_accent: hex("#D95C54"),
+                scope_bg: hex("#0E0D11"),
             },
-            Self::BuyuluOrman => Palette {
-                chassis: hex("#0D1518"),
-                panel: hex("#142126"),
-                elevated: hex("#1E3036"),
-                hairline: hex("#324E57"),
-                text_primary: hex("#EAF2EC"),
-                text_secondary: hex("#96B5AE"),
-                text_muted: hex("#5F7A75"),
-                accent_sweep: hex("#5EEAD4"),
-                deep_flow: hex("#F7D053"),
-                rattrapante: hex("#86EFAC"),
-                break_accent: hex("#F07878"),
-                scope_bg: hex("#091012"),
-                bevel_hi: hex("#4B7482"),
-                bevel_lo: hex("#080D0F"),
+            Self::Cat => Palette {
+                chassis: hex("#141110"),
+                panel: hex("#1D1917"),
+                elevated: hex("#292320"),
+                hairline: hex("#3A312C"),
+                text_primary: hex("#F0E8DA"),
+                text_secondary: hex("#B6A698"),
+                text_muted: hex("#8E7F72"),
+                accent_sweep: hex("#E5A454"),
+                deep_flow: hex("#F5CC6B"),
+                rattrapante: hex("#84C98B"),
+                break_accent: hex("#D9685F"),
+                scope_bg: hex("#0F0C0B"),
+            },
+            Self::Cyberpunk => Palette {
+                chassis: hex("#0B0C11"),
+                panel: hex("#12141D"),
+                elevated: hex("#1B1E2C"),
+                hairline: hex("#292E42"),
+                text_primary: hex("#E5E8F0"),
+                text_secondary: hex("#A1A9BF"),
+                text_muted: hex("#767F99"),
+                accent_sweep: hex("#EBD634"),
+                deep_flow: hex("#4CD4E3"),
+                rattrapante: hex("#5EE39E"),
+                break_accent: hex("#E84A6A"),
+                scope_bg: hex("#08090D"),
+            },
+            Self::Station => Palette {
+                chassis: hex("#10161B"),
+                panel: hex("#172027"),
+                elevated: hex("#212E38"),
+                hairline: hex("#2E3E4A"),
+                text_primary: hex("#E6EFEA"),
+                text_secondary: hex("#A0B6BF"),
+                text_muted: hex("#79909A"),
+                accent_sweep: hex("#D96A72"),
+                deep_flow: hex("#F0C66B"),
+                rattrapante: hex("#7CD1A4"),
+                break_accent: hex("#E06C6C"),
+                scope_bg: hex("#0C1115"),
+            },
+            Self::Library => Palette {
+                chassis: hex("#12100E"),
+                panel: hex("#1B1714"),
+                elevated: hex("#26201C"),
+                hairline: hex("#382F28"),
+                text_primary: hex("#ECE3D2"),
+                text_secondary: hex("#B2A493"),
+                text_muted: hex("#8A7D6E"),
+                accent_sweep: hex("#DBA24A"),
+                deep_flow: hex("#F5CD6A"),
+                rattrapante: hex("#82C287"),
+                break_accent: hex("#D46359"),
+                scope_bg: hex("#0D0B0A"),
             },
         }
     }
@@ -76,8 +138,6 @@ pub struct Palette {
     pub rattrapante: Color32,
     pub break_accent: Color32,
     pub scope_bg: Color32,
-    pub bevel_hi: Color32,
-    pub bevel_lo: Color32,
 }
 
 impl Palette {
@@ -88,37 +148,37 @@ impl Palette {
         visuals.faint_bg_color = self.elevated;
         visuals.extreme_bg_color = self.scope_bg;
         visuals.override_text_color = Some(self.text_primary);
-        visuals.window_stroke = Stroke::new(2.0, self.hairline);
+        visuals.window_stroke = Stroke::new(1.0, self.hairline);
         visuals.window_corner_radius = CornerRadius::same(2);
 
         visuals.widgets.noninteractive.bg_fill = self.panel;
-        visuals.widgets.noninteractive.bg_stroke = Stroke::new(2.0, self.hairline);
+        visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0, self.hairline);
         visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0, self.text_primary);
         visuals.widgets.noninteractive.corner_radius = CornerRadius::same(2);
 
         visuals.widgets.inactive.bg_fill = self.elevated;
-        visuals.widgets.inactive.bg_stroke = Stroke::new(2.0, self.hairline);
+        visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, self.hairline);
         visuals.widgets.inactive.fg_stroke = Stroke::new(1.0, self.text_primary);
         visuals.widgets.inactive.corner_radius = CornerRadius::same(2);
 
-        visuals.widgets.hovered.bg_fill = blend(self.elevated, self.accent_sweep, 0.20);
-        visuals.widgets.hovered.bg_stroke = Stroke::new(2.0, self.accent_sweep);
+        visuals.widgets.hovered.bg_fill = blend(self.elevated, self.accent_sweep, 0.18);
+        visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, self.accent_sweep);
         visuals.widgets.hovered.fg_stroke = Stroke::new(1.0, self.text_primary);
         visuals.widgets.hovered.corner_radius = CornerRadius::same(2);
 
-        visuals.widgets.active.bg_fill = blend(self.elevated, self.accent_sweep, 0.34);
-        visuals.widgets.active.bg_stroke = Stroke::new(2.0, self.accent_sweep);
+        visuals.widgets.active.bg_fill = blend(self.elevated, self.accent_sweep, 0.30);
+        visuals.widgets.active.bg_stroke = Stroke::new(1.0, self.accent_sweep);
         visuals.widgets.active.fg_stroke = Stroke::new(1.0, self.text_primary);
         visuals.widgets.active.corner_radius = CornerRadius::same(2);
 
-        visuals.selection.bg_fill = self.accent_sweep.gamma_multiply(0.32);
-        visuals.selection.stroke = Stroke::new(1.5, self.accent_sweep);
+        visuals.selection.bg_fill = self.accent_sweep.gamma_multiply(0.28);
+        visuals.selection.stroke = Stroke::new(1.0, self.accent_sweep);
 
         ctx.set_visuals(visuals);
     }
 }
 
-/// Parses `#RRGGBB` into `Color32`, falling back to campfire amber if malformed.
+/// Parses `#RRGGBB` into `Color32`.
 pub fn hex(s: &str) -> Color32 {
     let clean = s.trim().trim_start_matches('#');
     if clean.len() == 6
@@ -130,7 +190,7 @@ pub fn hex(s: &str) -> Color32 {
     {
         return Color32::from_rgb(r, g, b);
     }
-    Color32::from_rgb(0xF2, 0x8C, 0x38)
+    Color32::from_rgb(0xF0, 0x9B, 0x36)
 }
 
 /// Linearly blends two RGB colors (`t = 0.0` -> `a`, `t = 1.0` -> `b`).
@@ -145,7 +205,6 @@ pub fn blend(a: Color32, b: Color32, t: f32) -> Color32 {
 }
 
 /// Installs bundled SIL OFL pixel-art fonts (`Pixelify Sans` + `Silkscreen Bold`).
-/// Both are embedded right inside the binary so typography stays identical everywhere.
 pub fn install_fonts(ctx: &egui::Context) {
     let mut fonts = FontDefinitions::default();
 
@@ -159,15 +218,12 @@ pub fn install_fonts(ctx: &egui::Context) {
         .font_data
         .insert("silkscreen_bold".into(), Arc::new(FontData::from_static(silkscreen)));
 
-    // Proportional: Pixelify Sans (crisp cozy pixel font with full Turkish support)
     fonts
         .families
         .entry(FontFamily::Proportional)
         .or_default()
         .insert(0, "pixelify_sans".into());
 
-    // Monospace: Silkscreen Bold for retro pixel clocks/digits, Pixelify Sans right behind it
-    // so any Turkish letters in monospace UI labels match the pixel aesthetic seamlessly.
     let mono = fonts.families.entry(FontFamily::Monospace).or_default();
     mono.insert(0, "silkscreen_bold".into());
     mono.insert(1, "pixelify_sans".into());
@@ -180,10 +236,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn hex_and_theme_toggle() {
-        assert_eq!(hex("#100D18"), Color32::from_rgb(0x10, 0x0D, 0x18));
-        assert_eq!(hex("F28C38"), Color32::from_rgb(0xF2, 0x8C, 0x38));
-        assert_eq!(ThemeKind::GeceKampi.toggle(), ThemeKind::BuyuluOrman);
-        assert_eq!(ThemeKind::BuyuluOrman.toggle(), ThemeKind::GeceKampi);
+    fn all_five_themes_cycle_cleanly() {
+        let mut t = ThemeKind::Knight;
+        let mut seen = Vec::new();
+        for _ in 0..ThemeKind::ALL.len() {
+            seen.push(t.id());
+            t = t.next();
+        }
+        assert_eq!(t, ThemeKind::Knight);
+        assert_eq!(seen, ["knight", "cat", "cyberpunk", "station", "library"]);
     }
 }

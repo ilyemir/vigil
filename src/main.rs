@@ -78,8 +78,8 @@ fn main() {
         let _engine = ChronometerEngine::default();
         let _audio = AudioEngine::new_silent();
         let _journal = Journal::load();
-        let _p_dark = theme::ThemeKind::GeceKampi.palette();
-        let _p_light = theme::ThemeKind::BuyuluOrman.palette();
+        let _p_dark = theme::ThemeKind::Knight.palette();
+        let _p_light = theme::ThemeKind::Cyberpunk.palette();
         println!("kadran smoke-test: ok");
         return;
     }

@@ -1507,6 +1507,7 @@ dependencies = [
  "dirs",
  "eframe",
  "egui",
+ "image",
  "ratatui",
  "rodio",
  "serde",

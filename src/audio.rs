@@ -631,10 +631,6 @@ impl AudioEngine {
         }
     }
 
-    pub fn has_device(&self) -> bool {
-        self._stream.is_some()
-    }
-
     pub fn mode(&self) -> Soundscape {
         self.shared.mode()
     }
