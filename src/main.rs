@@ -2,6 +2,7 @@ mod audio;
 mod engine;
 mod gui;
 mod journal;
+mod pixel_scene;
 mod theme;
 mod tui;
 
@@ -77,8 +78,8 @@ fn main() {
         let _engine = ChronometerEngine::default();
         let _audio = AudioEngine::new_silent();
         let _journal = Journal::load();
-        let _p_dark = theme::ThemeKind::ObsidyenBakir.palette();
-        let _p_light = theme::ThemeKind::KagitMurekkep.palette();
+        let _p_dark = theme::ThemeKind::GeceKampi.palette();
+        let _p_light = theme::ThemeKind::BuyuluOrman.palette();
         println!("kadran smoke-test: ok");
         return;
     }

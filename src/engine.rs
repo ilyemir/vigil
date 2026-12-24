@@ -263,10 +263,6 @@ impl ChronometerEngine {
         self.distraction_marks.len()
     }
 
-    pub fn distraction_marks(&self) -> &[f64] {
-        &self.distraction_marks
-    }
-
     pub fn completed_cycles_in_set(&self) -> u32 {
         self.completed_cycles_in_set
     }

@@ -12,15 +12,17 @@ const SCOPE_DECIMATE: usize = 375;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Soundscape {
     Off = 0,
-    PinkRain = 1,
-    BrownDeep = 2,
-    GammaBinaural = 3,
-    MechanicalEscapement = 4,
+    Campfire = 1,
+    PinkRain = 2,
+    BrownDeep = 3,
+    GammaBinaural = 4,
+    MechanicalEscapement = 5,
 }
 
 impl Soundscape {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Off,
+        Self::Campfire,
         Self::PinkRain,
         Self::BrownDeep,
         Self::GammaBinaural,
@@ -29,10 +31,11 @@ impl Soundscape {
 
     pub fn from_u8(v: u8) -> Self {
         match v {
-            1 => Self::PinkRain,
-            2 => Self::BrownDeep,
-            3 => Self::GammaBinaural,
-            4 => Self::MechanicalEscapement,
+            1 => Self::Campfire,
+            2 => Self::PinkRain,
+            3 => Self::BrownDeep,
+            4 => Self::GammaBinaural,
+            5 => Self::MechanicalEscapement,
             _ => Self::Off,
         }
     }
@@ -40,23 +43,17 @@ impl Soundscape {
     pub fn label_tr(self) -> &'static str {
         match self {
             Self::Off => "Sessiz",
-            Self::PinkRain => "Pembe Yağmur",
+            Self::Campfire => "Kamp Ateşi",
+            Self::PinkRain => "Yağmur",
             Self::BrownDeep => "Kahverengi",
             Self::GammaBinaural => "40Hz Gama",
-            Self::MechanicalEscapement => "Mekanik Tık",
+            Self::MechanicalEscapement => "Tıkırtı",
         }
     }
 
     pub fn next(self) -> Self {
         let idx = Self::ALL.iter().position(|&s| s == self).unwrap_or(0);
         Self::ALL[(idx + 1) % Self::ALL.len()]
-    }
-
-    pub fn is_continuous(self) -> bool {
-        matches!(
-            self,
-            Self::PinkRain | Self::BrownDeep | Self::GammaBinaural
-        )
     }
 }
 
@@ -224,6 +221,12 @@ pub struct ProceduralAmbientSource {
     drop_phase: f32,
     drop_freq: f32,
     drop_pan: f32,
+    crackle_env: f32,
+    crackle_phase: f32,
+    crackle_freq: f32,
+    crackle_pan: f32,
+    hearth_lp_l: f32,
+    hearth_lp_r: f32,
     phase_l_200: f32,
     phase_r_240: f32,
     phase_sub_100: f32,
@@ -252,6 +255,12 @@ impl ProceduralAmbientSource {
             drop_phase: 0.0,
             drop_freq: 1100.0,
             drop_pan: 0.5,
+            crackle_env: 0.0,
+            crackle_phase: 0.0,
+            crackle_freq: 2200.0,
+            crackle_pan: 0.5,
+            hearth_lp_l: 0.0,
+            hearth_lp_r: 0.0,
             phase_l_200: 0.0,
             phase_r_240: 0.0,
             phase_sub_100: 0.0,
@@ -285,6 +294,7 @@ impl ProceduralAmbientSource {
 
         let (mut left, mut right) = match mode {
             Soundscape::Off => (0.0, 0.0),
+            Soundscape::Campfire => self.gen_campfire(),
             Soundscape::PinkRain => self.gen_pink_rain(),
             Soundscape::BrownDeep => self.gen_brown_deep(),
             Soundscape::GammaBinaural => self.gen_gamma_binaural(),
@@ -302,6 +312,42 @@ impl ProceduralAmbientSource {
 
         self.sample_idx = self.sample_idx.wrapping_add(1);
         (left, right)
+    }
+
+    fn gen_campfire(&mut self) -> (f32, f32) {
+        // Warm low-pass hearth rumble (~160 Hz) swelling gently at 0.22 Hz
+        self.breath_phase = (self.breath_phase + 0.22 / SAMPLE_RATE as f32) % 1.0;
+        let swell = 0.72 + 0.28 * (self.breath_phase * TAU).sin();
+        let wl = self.rng.next_bipolar();
+        let wr = self.rng.next_bipolar();
+        self.hearth_lp_l += (self.brown_l.process(wl) - self.hearth_lp_l) * 0.022;
+        self.hearth_lp_r += (self.brown_r.process(wr) - self.hearth_lp_r) * 0.022;
+
+        // Soft ember bed hiss
+        let hiss_l = self.pink_l.process(self.rng.next_bipolar()) * 0.14;
+        let hiss_r = self.pink_r.process(self.rng.next_bipolar()) * 0.14;
+
+        let mut l = self.hearth_lp_l * 0.85 * swell + hiss_l;
+        let mut r = self.hearth_lp_r * 0.85 * swell + hiss_r;
+
+        // Stochastic crisp wood-crackle snaps (2–5 ms damped resonant bursts)
+        if self.crackle_env < 0.002 && self.rng.next_unit() < 0.00055 {
+            self.crackle_env = 0.26 + self.rng.next_unit() * 0.34;
+            self.crackle_freq = 1600.0 + self.rng.next_unit() * 2200.0;
+            self.crackle_pan = 0.15 + self.rng.next_unit() * 0.70;
+            self.crackle_phase = 0.0;
+        }
+        if self.crackle_env > 0.001 {
+            self.crackle_phase += self.crackle_freq / SAMPLE_RATE as f32;
+            let burst = ((self.crackle_phase * TAU).sin() * 0.6
+                + self.rng.next_bipolar() * 0.4)
+                * self.crackle_env;
+            l += burst * (1.0 - self.crackle_pan);
+            r += burst * self.crackle_pan;
+            self.crackle_env *= 0.986;
+        }
+
+        (l.clamp(-0.95, 0.95), r.clamp(-0.95, 0.95))
     }
 
     fn gen_pink_rain(&mut self) -> (f32, f32) {
@@ -613,10 +659,6 @@ impl AudioEngine {
         self.shared.set_muted(!self.shared.is_muted());
     }
 
-    pub fn is_playing_ambient(&self) -> bool {
-        self.mode().is_continuous() && !self.is_muted() && self.volume() > 0.01
-    }
-
     pub fn trigger_tick(&self) {
         self.shared.trigger_tick();
     }
@@ -689,6 +731,7 @@ mod tests {
         let mut src = ProceduralAmbientSource::new(Arc::clone(&shared));
 
         for mode in [
+            Soundscape::Campfire,
             Soundscape::PinkRain,
             Soundscape::BrownDeep,
             Soundscape::GammaBinaural,

@@ -31,6 +31,15 @@ pub struct StudySession {
     pub finished_at: DateTime<Local>,
 }
 
+/// RPG knight rank progression earned from total cumulative focus time.
+#[derive(Debug, Clone, PartialEq)]
+pub struct KnightRank {
+    pub level: u32,
+    pub title_tr: &'static str,
+    pub xp_progress: f32,
+    pub next_level_hours: u32,
+}
+
 /// Aggregated study stats for a single subject.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SubjectStat {
@@ -313,6 +322,40 @@ impl Journal {
             .filter(|s| s.finished_at.date_naive() == today)
             .map(|s| s.duration_secs)
             .sum()
+    }
+
+    pub fn total_focus_secs(&self) -> u64 {
+        self.data.sessions.iter().map(|s| s.duration_secs).sum()
+    }
+
+    /// Computes cozy RPG knight rank and progress bar toward the next level.
+    pub fn knight_rank(&self, extra_secs: u64) -> KnightRank {
+        let total_hours = (self.total_focus_secs() + extra_secs) as f32 / 3600.0;
+        let tiers: [(u32, &'static str, f32, f32); 6] = [
+            (1, "Ateş Yakan", 0.0, 2.0),
+            (2, "Gece Yolcusu", 2.0, 6.0),
+            (3, "Kamp Nöbetçisi", 6.0, 15.0),
+            (4, "Demir İrade", 15.0, 30.0),
+            (5, "Yıldız Şövalyesi", 30.0, 60.0),
+            (6, "Efsanevi Bilge", 60.0, 120.0),
+        ];
+        for (level, title_tr, start_h, end_h) in tiers {
+            if total_hours < end_h || level == 6 {
+                let xp_progress = ((total_hours - start_h) / (end_h - start_h)).clamp(0.0, 1.0);
+                return KnightRank {
+                    level,
+                    title_tr,
+                    xp_progress,
+                    next_level_hours: end_h as u32,
+                };
+            }
+        }
+        KnightRank {
+            level: 6,
+            title_tr: "Efsanevi Bilge",
+            xp_progress: 1.0,
+            next_level_hours: 120,
+        }
     }
 
     pub fn week_focus_secs(&self, today: NaiveDate) -> u64 {

@@ -43,17 +43,17 @@ pub struct TuiViewModel {
 
 /// Renders one complete interactive Braille chronometer frame.
 pub fn render_tui_frame(frame: &mut Frame<'_>, vm: &TuiViewModel) {
-    let bg_border = Color::Rgb(0x30, 0x35, 0x3A);
+    let bg_border = Color::Rgb(0x3B, 0x32, 0x54);
     let accent = if vm.is_break {
-        Color::Rgb(0xDF, 0x5A, 0x49)
+        Color::Rgb(0xE0, 0x62, 0x5E)
     } else if vm.deep_flow {
-        Color::Rgb(0xF2, 0xB8, 0x4B)
+        Color::Rgb(0xF7, 0xD0, 0x53)
     } else {
-        Color::Rgb(0xE0, 0x8A, 0x3C)
+        Color::Rgb(0xF2, 0x8C, 0x38)
     };
-    let sage = Color::Rgb(0x8E, 0xC0, 0x7C);
-    let text = Color::Rgb(0xEC, 0xE5, 0xD5);
-    let muted = Color::Rgb(0x96, 0x8D, 0x7E);
+    let sage = Color::Rgb(0x7B, 0xD8, 0x8F);
+    let text = Color::Rgb(0xF2, 0xE9, 0xD8);
+    let muted = Color::Rgb(0xA9, 0x9E, 0xC0);
 
     let root = Layout::default()
         .direction(Direction::Vertical)
@@ -607,7 +607,7 @@ pub fn demo_tui_cells_json() -> String {
         today_secs: 8280,
         goal_secs: 10800,
         streak_days: 6,
-        soundscape_label: "Pembe Yağmur".into(),
+        soundscape_label: "Kamp Ateşi".into(),
         volume_percent: 52,
         laps: vec![
             (1, "08:32.4".into(), "−01:08.1".into()),
@@ -682,7 +682,7 @@ mod tests {
             today_secs: 5400,
             goal_secs: 10800,
             streak_days: 5,
-            soundscape_label: "Pembe Yağmur".into(),
+            soundscape_label: "Kamp Ateşi".into(),
             volume_percent: 45,
             laps: vec![(1, "12:04.1".into(), "−00:45.0".into())],
             message: String::new(),
