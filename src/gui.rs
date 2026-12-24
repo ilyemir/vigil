@@ -1,14 +1,14 @@
 use crate::audio::{AmbientChannel, AudioEngine};
 use crate::engine::{
     ChronometerEngine, DEEP_FLOW_THRESHOLD_SECS, EngineEvent, LapRecord, Phase, StudyMode,
-    flow_multiplier, format_clock_tenths, format_clock_whole, format_duration_human_tr,
+    flow_multiplier, format_clock_tenths, format_clock_whole, format_duration_human,
     lap_pace_deltas,
 };
 use crate::journal::{
-    Journal, LiveStatusSnapshot, StudySession, notify_desktop, weekday_short_tr,
+    Journal, LiveStatusSnapshot, StudySession, notify_desktop, weekday_short,
 };
 use crate::pixel_scene::{SCENE_H, SCENE_W, SceneBank, SceneState};
-use crate::theme::{Palette, ThemeKind, blend, hex, install_fonts};
+use crate::theme::{Lang, Palette, ThemeKind, blend, hex, install_fonts};
 use chrono::{Datelike, Local};
 use eframe::egui;
 use egui::{
@@ -56,6 +56,7 @@ pub struct VigilApp {
     engine: ChronometerEngine,
     audio: AudioEngine,
     journal: Journal,
+    lang: Lang,
     theme: ThemeKind,
     prev_theme: Option<ThemeKind>,
     theme_changed_at: Option<Instant>,
@@ -88,7 +89,11 @@ pub struct VigilApp {
 }
 
 impl VigilApp {
-    pub fn new(cc: &eframe::CreationContext<'_>, demo: Option<DemoShot>) -> Self {
+    pub fn new(
+        cc: &eframe::CreationContext<'_>,
+        demo: Option<DemoShot>,
+        lang_override: Option<Lang>,
+    ) -> Self {
         install_fonts(&cc.egui_ctx);
         let today = Local::now().date_naive();
 
@@ -131,7 +136,7 @@ impl VigilApp {
                     aud,
                     Journal::build_demo_journal(today),
                     0,
-                    "Türev Fasikülü: Test 4".into(),
+                    "Calculus Set: Test 4".into(),
                     false,
                     DrawerTab::Tasks,
                     false,
@@ -156,12 +161,11 @@ impl VigilApp {
                     aud,
                     Journal::build_demo_journal(today),
                     3,
-                    "Temiz Kod Bölüm 4 Notları".into(),
+                    "Clean Code Ch. 4 Notes".into(),
                     false,
                     DrawerTab::Tasks,
                     false,
                     true,
-                    // Start near natural wake so still capture shows open golden eyes & breathing!
                     2.15,
                 )
             }
@@ -178,7 +182,7 @@ impl VigilApp {
                     aud,
                     Journal::build_demo_journal(today),
                     1,
-                    "Rust Async ve Bellek Güvenliği".into(),
+                    "Rust Async & Memory Safety".into(),
                     false,
                     DrawerTab::Tasks,
                     false,
@@ -199,7 +203,7 @@ impl VigilApp {
                     aud,
                     Journal::build_demo_journal(today),
                     2,
-                    "Elektromanyetizma Özeti".into(),
+                    "Electromagnetism Summary".into(),
                     false,
                     DrawerTab::Tasks,
                     false,
@@ -220,7 +224,7 @@ impl VigilApp {
                     aud,
                     Journal::build_demo_journal(today),
                     4,
-                    "Lineer Cebir: Özdeğer Soruları".into(),
+                    "Linear Algebra: Eigenvalues".into(),
                     false,
                     DrawerTab::Tasks,
                     false,
@@ -243,7 +247,7 @@ impl VigilApp {
                     aud,
                     Journal::build_demo_journal(today),
                     0,
-                    "Türev Fasikülü: Test 4".into(),
+                    "Calculus Set: Test 4".into(),
                     true,
                     DrawerTab::Analytics,
                     false,
@@ -264,7 +268,7 @@ impl VigilApp {
                     aud,
                     Journal::build_demo_journal(today),
                     0,
-                    "Türev fasikülü Test 4 çöz".into(),
+                    "Finish Calculus problem set 4".into(),
                     true,
                     DrawerTab::Tasks,
                     false,
@@ -295,7 +299,8 @@ impl VigilApp {
             }
         };
 
-        // For Cat GIF capture, start with sleeping closed eyes (t=0.8s) so frames visibly blink/wake!
+        let lang = lang_override.unwrap_or(if demo_mode { Lang::En } else { journal.lang() });
+
         let actual_demo_time = if matches!(demo, Some(DemoShot::Cat))
             && std::env::var_os("VIGIL_GIF_DIR").is_some()
         {
@@ -309,6 +314,7 @@ impl VigilApp {
             engine,
             audio,
             journal,
+            lang,
             theme,
             prev_theme: None,
             theme_changed_at: None,
@@ -345,6 +351,10 @@ impl VigilApp {
         app
     }
 
+    fn tr<'a>(&self, en: &'a str, tr_text: &'a str) -> &'a str {
+        if self.lang == Lang::En { en } else { tr_text }
+    }
+
     fn active_subject_info(&self) -> (String, String, Color32) {
         let subj = self
             .journal
@@ -354,8 +364,8 @@ impl VigilApp {
         match subj {
             Some(s) => (s.id.clone(), s.name.clone(), hex(&s.color_hex)),
             None => (
-                "genel".into(),
-                "Genel Çalışma".into(),
+                "general".into(),
+                self.tr("General Study", "Genel Çalışma").into(),
                 self.theme.palette().accent_sweep,
             ),
         }
@@ -399,7 +409,7 @@ impl VigilApp {
             ThemeKind::Cat => {
                 self.audio.play_cat_purr_chirp();
                 if (136..=308).contains(&sx) && (168..=252).contains(&sy) {
-                    self.show_toast("Mırrr...", self.theme.palette().deep_flow, now);
+                    self.show_toast(self.tr("Purrr...", "Mırrr..."), self.theme.palette().deep_flow, now);
                 }
             }
             ThemeKind::Knight => {
@@ -432,16 +442,22 @@ impl VigilApp {
             finished_at: Local::now(),
         };
         self.journal.record_session(session);
-        self.show_toast(
+        let msg = if self.lang == Lang::En {
+            format!(
+                "Saved: {} ({}, {}%)",
+                subject_name,
+                format_duration_human(summary.duration_secs, self.lang),
+                summary.purity_percent
+            )
+        } else {
             format!(
                 "Kaydedildi: {} ({}, %{})",
                 subject_name,
-                format_duration_human_tr(summary.duration_secs),
+                format_duration_human(summary.duration_secs, self.lang),
                 summary.purity_percent
-            ),
-            self.theme.palette().rattrapante,
-            now,
-        );
+            )
+        };
+        self.show_toast(msg, self.theme.palette().rattrapante, now);
     }
 
     fn push_live_status(&self, now: Instant) {
@@ -450,8 +466,8 @@ impl VigilApp {
         let snap = LiveStatusSnapshot {
             active: true,
             running: self.engine.is_running(),
-            phase: self.engine.phase().label_tr().to_string(),
-            mode: self.engine.mode().short_label(),
+            phase: self.engine.phase().label(self.lang).to_string(),
+            mode: self.engine.mode().short_label_lang(self.lang),
             subject: subject_name,
             note: self.note_input.trim().to_string(),
             display_time: format_clock_whole(display_secs),
@@ -479,13 +495,18 @@ impl VigilApp {
             self.audio.play_lap_split();
             self.drawer_tab = DrawerTab::Laps;
             self.show_toast(
-                format!("Tur {:02}: {}", lap.index, format_clock_tenths(lap.split_secs)),
+                format!(
+                    "{} {:02}: {}",
+                    self.tr("Lap", "Tur"),
+                    lap.index,
+                    format_clock_tenths(lap.split_secs)
+                ),
                 self.theme.palette().rattrapante,
                 now,
             );
         } else {
             self.show_toast(
-                "Tur bölmek için kronometreyi başlatın.",
+                self.tr("Start the timer to split a lap.", "Tur bölmek için kronometreyi başlatın."),
                 self.theme.palette().text_secondary,
                 now,
             );
@@ -496,7 +517,11 @@ impl VigilApp {
         if self.engine.phase().is_break() {
             self.engine.skip_break(now);
             self.audio.play_pusher_click();
-            self.show_toast("Odağa dönüldü.", self.theme.palette().accent_sweep, now);
+            self.show_toast(
+                self.tr("Back to focus.", "Odağa dönüldü."),
+                self.theme.palette().accent_sweep,
+                now,
+            );
             self.push_live_status(now);
             self.last_live_push = now;
             return;
@@ -506,14 +531,18 @@ impl VigilApp {
             self.save_completed_summary(summary, now);
             self.audio.play_singing_bowl_chime();
             notify_desktop(
-                "Mola Başladı",
-                &format!("Kazanılan mola: {}", format_duration_human_tr(earned)),
+                self.tr("Break Started", "Mola Başladı"),
+                &format!(
+                    "{}: {}",
+                    self.tr("Earned break", "Kazanılan mola"),
+                    format_duration_human(earned, self.lang)
+                ),
             );
             self.push_live_status(now);
             self.last_live_push = now;
         } else {
             self.show_toast(
-                "Mola kazanmak için en az 1 dk çalışın.",
+                self.tr("Focus at least 1m to earn a break.", "Mola kazanmak için en az 1 dk çalışın."),
                 self.theme.palette().text_secondary,
                 now,
             );
@@ -524,14 +553,13 @@ impl VigilApp {
         let count = self.engine.mark_distraction(now);
         self.distraction_gust_at = Some(now);
         self.audio.play_pusher_click();
-        self.show_toast(
-            format!(
-                "Dikkat dağıldı #{count} (Saflık %{})",
-                self.engine.current_purity_percent(now)
-            ),
-            self.theme.palette().break_accent,
-            now,
-        );
+        let purity = self.engine.current_purity_percent(now);
+        let msg = if self.lang == Lang::En {
+            format!("Distraction #{count} (Purity {purity}%)")
+        } else {
+            format!("Dikkat dağıldı #{count} (Saflık %{purity})")
+        };
+        self.show_toast(msg, self.theme.palette().break_accent, now);
         self.push_live_status(now);
         self.last_live_push = now;
     }
@@ -545,7 +573,7 @@ impl VigilApp {
             self.audio.play_pusher_click();
         } else {
             self.show_toast(
-                "Kaydetmek için en az 10 sn çalışın.",
+                self.tr("Focus at least 10s to save.", "Kaydetmek için en az 10 sn çalışın."),
                 self.theme.palette().text_secondary,
                 now,
             );
@@ -591,13 +619,19 @@ impl VigilApp {
                     self.audio.play_deep_flow_chord();
                     self.interaction_at = Some(now);
                     self.show_toast(
-                        "Derin Akış aktif: 1.25x mola çarpanı.",
+                        self.tr(
+                            "Deep Flow active: 1.25x break multiplier.",
+                            "Derin Akış aktif: 1.25x mola çarpanı.",
+                        ),
                         self.theme.palette().deep_flow,
                         now,
                     );
                     notify_desktop(
-                        "Derin Akış",
-                        "35 dakikayı aştınız. Artık 1.25x mola kazanıyorsunuz.",
+                        self.tr("Deep Flow", "Derin Akış"),
+                        self.tr(
+                            "Past 35 minutes. Earning breaks at 1.25x.",
+                            "35 dakikayı aştınız. Artık 1.25x mola kazanıyorsunuz.",
+                        ),
                     );
                 }
                 EngineEvent::PhaseCompleted {
@@ -613,22 +647,33 @@ impl VigilApp {
                             duration_secs,
                             is_long,
                         } => {
-                            let title = if is_long { "Uzun Mola" } else { "Mola Hazır" };
+                            let title = if is_long {
+                                self.tr("Long Break", "Uzun Mola")
+                            } else {
+                                self.tr("Break Ready", "Mola Hazır")
+                            };
                             notify_desktop(
                                 title,
                                 &format!(
-                                    "Süre: {}",
-                                    format_duration_human_tr(duration_secs.round() as u64)
+                                    "{}: {}",
+                                    self.tr("Duration", "Süre"),
+                                    format_duration_human(duration_secs.round() as u64, self.lang)
                                 ),
                             );
                         }
                         Phase::Focus => {
                             self.show_toast(
-                                "Mola bitti, yeni bloğa hazır.",
+                                self.tr("Break over. Ready for next block.", "Mola bitti, yeni bloğa hazır."),
                                 self.theme.palette().accent_sweep,
                                 now,
                             );
-                            notify_desktop("Mola Bitti", "Yeni odak bloğuna başlayabilirsiniz.");
+                            notify_desktop(
+                                self.tr("Break Over", "Mola Bitti"),
+                                self.tr(
+                                    "Ready to start your next focus block.",
+                                    "Yeni odak bloğuna başlayabilirsiniz.",
+                                ),
+                            );
                         }
                     }
                     self.push_live_status(now);
@@ -761,10 +806,10 @@ impl VigilApp {
             self.select_theme(self.theme.next(), ctx, now);
         }
         if cycle_sound {
-            let summary = self.audio.cycle_quick_mix(self.theme);
+            let summary = self.audio.cycle_quick_mix(self.theme, self.lang);
             self.audio.play_pusher_click();
             self.show_toast(
-                format!("Ses: {summary}"),
+                format!("{}: {summary}", self.tr("Sound", "Ses")),
                 self.theme.palette().accent_sweep,
                 now,
             );
@@ -774,7 +819,11 @@ impl VigilApp {
         {
             self.selected_subject_idx = idx;
             let name = self.journal.subjects()[idx].name.clone();
-            self.show_toast(format!("Ders: {name}"), self.active_subject_info().2, now);
+            self.show_toast(
+                format!("{}: {name}", self.tr("Subject", "Ders")),
+                self.active_subject_info().2,
+                now,
+            );
             self.push_live_status(now);
         }
     }
@@ -859,7 +908,7 @@ impl VigilApp {
             if !self.zen_mode {
                 for theme in ThemeKind::ALL {
                     let sel = self.theme == theme;
-                    if text_nav_button(ui, theme.label_tr(), sel, p).clicked() {
+                    if text_nav_button(ui, theme.label(self.lang), sel, p).clicked() {
                         self.select_theme(theme, ctx, now);
                     }
                 }
@@ -868,36 +917,47 @@ impl VigilApp {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.add_space(4.0);
                 if text_nav_button(ui, "?", self.show_help, p)
-                    .on_hover_text("Kısayollar (F1)")
+                    .on_hover_text(self.tr("Shortcuts (F1)", "Kısayollar (F1)"))
                     .clicked()
                 {
                     self.show_help = !self.show_help;
                 }
                 if text_nav_button(
                     ui,
-                    if self.zen_mode { "Genişlet" } else { "Zen" },
+                    if self.zen_mode {
+                        self.tr("Expand", "Genişlet")
+                    } else {
+                        "Zen"
+                    },
                     self.zen_mode,
                     p,
                 )
-                .on_hover_text("Kompakt mod (Z)")
+                .on_hover_text(self.tr("Compact mode (Z)", "Kompakt mod (Z)"))
                 .clicked()
                 {
                     self.toggle_zen(ctx);
                 }
                 if text_nav_button(
                     ui,
-                    if self.always_on_top { "Sabit" } else { "Sabitle" },
+                    if self.always_on_top {
+                        self.tr("Pinned", "Sabit")
+                    } else {
+                        self.tr("Pin", "Sabitle")
+                    },
                     self.always_on_top,
                     p,
                 )
-                .on_hover_text("Her zaman üstte tut (P)")
+                .on_hover_text(self.tr("Always on top (P)", "Her zaman üstte tut (P)"))
                 .clicked()
                 {
                     self.toggle_always_on_top(ctx);
                 }
                 if !self.zen_mode {
-                    if text_nav_button(ui, "Günlük", self.drawer_open, p)
-                        .on_hover_text("Görevler, tur, analiz ve ses mikseri (Tab)")
+                    if text_nav_button(ui, self.tr("Journal", "Günlük"), self.drawer_open, p)
+                        .on_hover_text(self.tr(
+                            "Tasks, laps, analytics and sound mixer (Tab)",
+                            "Görevler, tur, analiz ve ses mikseri (Tab)",
+                        ))
                         .clicked()
                     {
                         self.drawer_open = !self.drawer_open;
@@ -913,8 +973,8 @@ impl VigilApp {
                             },
                             "Pomo",
                         ),
-                        (StudyMode::Chronometer, "Krono"),
-                        (StudyMode::Flowmodoro { ratio: 5.0 }, "Akış"),
+                        (StudyMode::Chronometer, self.tr("Chrono", "Krono")),
+                        (StudyMode::Flowmodoro { ratio: 5.0 }, self.tr("Flow", "Akış")),
                     ];
                     for (target, label) in modes {
                         let sel = self.engine.mode().kind_id() == target.kind_id();
@@ -951,44 +1011,75 @@ impl VigilApp {
         ui.scope_builder(egui::UiBuilder::new().max_rect(anchor_rect), |ui| {
             ui.vertical(|ui| {
                 let purity = self.engine.current_purity_percent(now);
-                let status = match (self.engine.phase(), self.engine.mode()) {
-                    (Phase::Break { is_long: true, .. }, _) => {
+                let status = match (self.lang, self.engine.phase(), self.engine.mode()) {
+                    (Lang::En, Phase::Break { is_long: true, .. }, _) => {
+                        format!("{subject_name}  /  Long break")
+                    }
+                    (Lang::En, Phase::Break { is_long: false, .. }, _) => {
+                        format!("{subject_name}  /  Break")
+                    }
+                    (Lang::Tr, Phase::Break { is_long: true, .. }, _) => {
                         format!("{subject_name}  /  Uzun mola")
                     }
-                    (Phase::Break { is_long: false, .. }, _) => {
+                    (Lang::Tr, Phase::Break { is_long: false, .. }, _) => {
                         format!("{subject_name}  /  Mola")
                     }
-                    (Phase::Focus, StudyMode::Flowmodoro { .. }) => {
+                    (Lang::En, Phase::Focus, StudyMode::Flowmodoro { .. }) => {
                         let earned = self.engine.current_earned_break_secs(now).round() as u64;
                         if deep {
                             format!(
-                                "{subject_name}  /  Derin Akış {:.2}x  /  Mola +{}  /  Saflık %{}",
+                                "{subject_name}  /  Deep Flow {:.2}x  /  Break +{}  /  Purity {purity}%",
                                 flow_multiplier(elapsed),
                                 format_clock_whole(earned),
-                                purity
                             )
                         } else {
                             let rem = (DEEP_FLOW_THRESHOLD_SECS - elapsed).max(0.0).ceil() as u64;
                             format!(
-                                "{subject_name}  /  Mola +{}  /  Saflık %{}  /  1.25x için {}",
+                                "{subject_name}  /  Break +{}  /  Purity {purity}%  /  1.25x in {}",
                                 format_clock_whole(earned),
-                                purity,
                                 format_clock_whole(rem)
                             )
                         }
                     }
-                    (Phase::Focus, StudyMode::Chronometer) => {
+                    (Lang::Tr, Phase::Focus, StudyMode::Flowmodoro { .. }) => {
+                        let earned = self.engine.current_earned_break_secs(now).round() as u64;
+                        if deep {
+                            format!(
+                                "{subject_name}  /  Derin Akış {:.2}x  /  Mola +{}  /  Saflık %{purity}",
+                                flow_multiplier(elapsed),
+                                format_clock_whole(earned),
+                            )
+                        } else {
+                            let rem = (DEEP_FLOW_THRESHOLD_SECS - elapsed).max(0.0).ceil() as u64;
+                            format!(
+                                "{subject_name}  /  Mola +{}  /  Saflık %{purity}  /  1.25x için {}",
+                                format_clock_whole(earned),
+                                format_clock_whole(rem)
+                            )
+                        }
+                    }
+                    (Lang::En, Phase::Focus, StudyMode::Chronometer) => {
                         format!(
-                            "{subject_name}  /  {} tur  /  Saflık %{}",
+                            "{subject_name}  /  {} laps  /  Purity {purity}%",
                             self.engine.laps().len(),
-                            purity
                         )
                     }
-                    (Phase::Focus, StudyMode::Pomodoro { .. }) => {
+                    (Lang::Tr, Phase::Focus, StudyMode::Chronometer) => {
                         format!(
-                            "{subject_name}  /  Döngü {}/4  /  Saflık %{}",
+                            "{subject_name}  /  {} tur  /  Saflık %{purity}",
+                            self.engine.laps().len(),
+                        )
+                    }
+                    (Lang::En, Phase::Focus, StudyMode::Pomodoro { .. }) => {
+                        format!(
+                            "{subject_name}  /  Cycle {}/4  /  Purity {purity}%",
                             (self.engine.completed_cycles_in_set() % 4) + 1,
-                            purity
+                        )
+                    }
+                    (Lang::Tr, Phase::Focus, StudyMode::Pomodoro { .. }) => {
+                        format!(
+                            "{subject_name}  /  Döngü {}/4  /  Saflık %{purity}",
+                            (self.engine.completed_cycles_in_set() % 4) + 1,
                         )
                     }
                 };
@@ -1079,9 +1170,9 @@ impl VigilApp {
 
                 ui.horizontal(|ui| {
                     let primary_label = if self.engine.is_running() {
-                        "Duraklat"
+                        self.tr("Pause", "Duraklat")
                     } else {
-                        "Başlat"
+                        self.tr("Start", "Başlat")
                     };
                     let primary_fill = if is_break {
                         p.break_accent
@@ -1101,7 +1192,7 @@ impl VigilApp {
                     .min_size(vec2(96.0, 32.0));
                     if ui
                         .add(primary)
-                        .on_hover_text("Başlat / Duraklat (Boşluk)")
+                        .on_hover_text(self.tr("Start / Pause (Space)", "Başlat / Duraklat (Boşluk)"))
                         .clicked()
                     {
                         self.toggle_start_pause(now);
@@ -1110,8 +1201,8 @@ impl VigilApp {
                     ui.add_space(6.0);
 
                     if self.engine.phase().is_break() {
-                        if quiet_action(ui, "Odağa Dön", p)
-                            .on_hover_text("Molayı bitir (B)")
+                        if quiet_action(ui, self.tr("Back to Focus", "Odağa Dön"), p)
+                            .on_hover_text(self.tr("End break (B)", "Molayı bitir (B)"))
                             .clicked()
                         {
                             self.trigger_break(now);
@@ -1119,12 +1210,16 @@ impl VigilApp {
                     } else if self.engine.mode().is_flowmodoro() {
                         let earned = self.engine.current_earned_break_secs(now).round() as u64;
                         let lbl = if earned >= 12 {
-                            format!("Mola +{}", format_clock_whole(earned))
+                            format!(
+                                "{} +{}",
+                                self.tr("Break", "Mola"),
+                                format_clock_whole(earned)
+                            )
                         } else {
-                            "Mola".into()
+                            self.tr("Break", "Mola").into()
                         };
                         if quiet_action(ui, &lbl, p)
-                            .on_hover_text("Kazanılan molaya geç (B)")
+                            .on_hover_text(self.tr("Take earned break (B)", "Kazanılan molaya geç (B)"))
                             .clicked()
                         {
                             self.trigger_break(now);
@@ -1132,35 +1227,36 @@ impl VigilApp {
                     }
 
                     if !self.zen_mode && !self.engine.phase().is_break() {
-                        if quiet_action(ui, "Tur", p)
-                            .on_hover_text("Tur böl (L)")
+                        if quiet_action(ui, self.tr("Lap", "Tur"), p)
+                            .on_hover_text(self.tr("Split lap (L)", "Tur böl (L)"))
                             .clicked()
                         {
                             self.trigger_lap(now);
                         }
                         let d_count = self.engine.distraction_count();
+                        let d_base = self.tr("Distracted", "Dağıldı");
                         let d_lbl = if d_count > 0 {
-                            format!("Dağıldı ({d_count})")
+                            format!("{d_base} ({d_count})")
                         } else {
-                            "Dağıldı".into()
+                            d_base.into()
                         };
                         if quiet_action(ui, &d_lbl, p)
-                            .on_hover_text("Dikkat dağıldı (D)")
+                            .on_hover_text(self.tr("Mark distraction (D)", "Dikkat dağıldı (D)"))
                             .clicked()
                         {
                             self.trigger_distraction(now);
                         }
                     }
 
-                    if quiet_action(ui, "Kaydet", p)
-                        .on_hover_text("Bitir ve kaydet (S)")
+                    if quiet_action(ui, self.tr("Save", "Kaydet"), p)
+                        .on_hover_text(self.tr("Finish and save (S)", "Bitir ve kaydet (S)"))
                         .clicked()
                     {
                         self.trigger_finish_save(now);
                     }
                     if !self.zen_mode
-                        && quiet_action(ui, "Sıfırla", p)
-                            .on_hover_text("Sıfırla (R)")
+                        && quiet_action(ui, self.tr("Reset", "Sıfırla"), p)
+                            .on_hover_text(self.tr("Reset (R)", "Sıfırla (R)"))
                             .clicked()
                     {
                         self.trigger_reset(now);
@@ -1168,22 +1264,26 @@ impl VigilApp {
 
                     if !self.zen_mode && !self.drawer_open {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            let summary = self.audio.active_summary_tr();
-                            let s_lbl = format!("Ses: {summary}");
+                            let summary = self.audio.active_summary(self.lang);
+                            let s_lbl = format!("{}: {summary}", self.tr("Sound", "Ses"));
                             if quiet_action(ui, &s_lbl, p)
-                                .on_hover_text("Ses karışımını değiştir (M) veya Günlük > Ses Mikseri")
+                                .on_hover_text(self.tr(
+                                    "Cycle sound mix (M) or open Journal > Sound Mixer",
+                                    "Ses karışımını değiştir (M) veya Günlük > Ses Mikseri",
+                                ))
                                 .clicked()
                             {
-                                self.audio.cycle_quick_mix(self.theme);
+                                self.audio.cycle_quick_mix(self.theme, self.lang);
                                 self.audio.play_pusher_click();
                             }
 
+                            let note_hint = self.tr("Add session note...", "Görev notu ekle...");
                             ui.add_space(10.0);
                             ui.add_sized(
                                 [230.0, 26.0],
                                 TextEdit::singleline(&mut self.note_input)
                                     .frame(Frame::new().fill(Color32::TRANSPARENT))
-                                    .hint_text("Görev notu ekle...")
+                                    .hint_text(note_hint)
                                     .font(FontId::proportional(12.5)),
                             );
                         });
@@ -1237,29 +1337,48 @@ impl VigilApp {
 
         ui.scope_builder(egui::UiBuilder::new().max_rect(upper_rect), |ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
-            // Drawer header: RPG Rank & Close
+            // Drawer header: RPG Rank, Language Toggle (EN/TR) & Close
             ui.horizontal(|ui| {
                 ui.label(
-                    RichText::new(format!("Sv.{}  {}", rank.level, rank.title_tr))
-                        .font(FontId::proportional(13.0))
-                        .color(p.deep_flow),
+                    RichText::new(format!(
+                        "{}.{}  {}",
+                        self.tr("Lv", "Sv"),
+                        rank.level,
+                        rank.title(self.lang)
+                    ))
+                    .font(FontId::proportional(13.0))
+                    .color(p.deep_flow),
                 );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if text_nav_button(ui, "Kapat", false, p).clicked() {
+                    if text_nav_button(ui, self.tr("Close", "Kapat"), false, p).clicked() {
                         self.drawer_open = false;
+                    }
+                    if text_nav_button(ui, self.lang.code(), false, p)
+                        .on_hover_text(self.tr("Switch language (EN / TR)", "Dil değiştir (EN / TR)"))
+                        .clicked()
+                    {
+                        self.lang = self.lang.toggle();
+                        self.journal.set_lang(self.lang);
+                        self.push_live_status(now);
                     }
                 });
             });
             let total_h = (self.journal.total_focus_secs() + live_focus) / 3600;
+            let h_unit = self.tr("h", "s");
+            let streak_line = if self.lang == Lang::En {
+                format!("Streak: {streak}d  /  Purity {avg_purity}%")
+            } else {
+                format!("Seri: {streak} gün  /  Saflık %{avg_purity}")
+            };
             ui.horizontal(|ui| {
                 ui.label(
-                    RichText::new(format!("Seri: {streak} gün  /  Saflık %{avg_purity}"))
+                    RichText::new(streak_line)
                         .font(FontId::proportional(10.8))
                         .color(p.text_secondary),
                 );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.label(
-                        RichText::new(format!("{total_h}s / {}s XP", rank.next_level_hours))
+                        RichText::new(format!("{total_h}{h_unit} / {}{h_unit} XP", rank.next_level_hours))
                             .font(FontId::monospace(9.0))
                             .color(p.text_muted),
                     );
@@ -1274,20 +1393,29 @@ impl VigilApp {
             ui.horizontal(|ui| {
                 ui.label(
                     RichText::new(format!(
-                        "Bugün: {} / {}",
-                        format_duration_human_tr(today_total),
-                        format_duration_human_tr(goal_secs)
+                        "{}: {} / {}",
+                        self.tr("Today", "Bugün"),
+                        format_duration_human(today_total, self.lang),
+                        format_duration_human(goal_secs, self.lang)
                     ))
                     .font(FontId::proportional(11.8))
                     .color(p.text_primary),
                 );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.small_button("+").on_hover_text("Hedef +30 dk").clicked() {
+                    if ui
+                        .small_button("+")
+                        .on_hover_text(self.tr("Goal +30m", "Hedef +30 dk"))
+                        .clicked()
+                    {
                         let cur = self.journal.daily_goal_mins();
                         self.journal.set_daily_goal_mins(cur + 30);
                         let _ = self.journal.save();
                     }
-                    if ui.small_button("-").on_hover_text("Hedef -30 dk").clicked() {
+                    if ui
+                        .small_button("-")
+                        .on_hover_text(self.tr("Goal -30m", "Hedef -30 dk"))
+                        .clicked()
+                    {
                         let cur = self.journal.daily_goal_mins();
                         self.journal.set_daily_goal_mins(cur.saturating_sub(30));
                         let _ = self.journal.save();
@@ -1309,14 +1437,18 @@ impl VigilApp {
             // Subjects
             ui.horizontal(|ui| {
                 ui.label(
-                    RichText::new("Dersler")
+                    RichText::new(self.tr("Subjects", "Dersler"))
                         .font(FontId::proportional(11.8))
                         .color(p.text_primary),
                 );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if text_nav_button(
                         ui,
-                        if self.adding_subject { "Vazgeç" } else { "+ Ekle" },
+                        if self.adding_subject {
+                            self.tr("Cancel", "Vazgeç")
+                        } else {
+                            self.tr("+ Add", "+ Ekle")
+                        },
                         false,
                         p,
                     )
@@ -1334,7 +1466,7 @@ impl VigilApp {
                     let sel = idx == self.selected_subject_idx;
                     let dot_c = hex(&subj.color_hex);
                     if subject_chip_button(ui, &subj.name, dot_c, sel, p)
-                        .on_hover_text(format!("Kısayol: {}", idx + 1))
+                        .on_hover_text(format!("{}: {}", self.tr("Shortcut", "Kısayol"), idx + 1))
                         .clicked()
                     {
                         self.selected_subject_idx = idx;
@@ -1345,13 +1477,14 @@ impl VigilApp {
             if self.adding_subject {
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
+                    let subj_hint = self.tr("New subject name", "Yeni ders adı");
                     let resp = ui.add_sized(
                         [ui.available_width() - 56.0, 22.0],
                         TextEdit::singleline(&mut self.new_subject_input)
-                            .hint_text("Yeni ders adı"),
+                            .hint_text(subj_hint),
                     );
                     let submitted = resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
-                    if (ui.small_button("Ekle").clicked() || submitted)
+                    if (ui.small_button(self.tr("Add", "Ekle")).clicked() || submitted)
                         && let Some(created) = self.journal.add_subject(&self.new_subject_input)
                     {
                         let _ = self.journal.save();
@@ -1374,10 +1507,10 @@ impl VigilApp {
             // 4 Drawer Tabs
             ui.horizontal(|ui| {
                 for (tab, label) in [
-                    (DrawerTab::Tasks, "Görevler"),
-                    (DrawerTab::Laps, "Turlar"),
-                    (DrawerTab::Analytics, "12 Hafta"),
-                    (DrawerTab::History, "Oturumlar"),
+                    (DrawerTab::Tasks, self.tr("Tasks", "Görevler")),
+                    (DrawerTab::Laps, self.tr("Laps", "Turlar")),
+                    (DrawerTab::Analytics, self.tr("12 Weeks", "12 Hafta")),
+                    (DrawerTab::History, self.tr("Sessions", "Oturumlar")),
                 ] {
                     if text_nav_button(ui, label, self.drawer_tab == tab, p).clicked() {
                         self.drawer_tab = tab;
@@ -1416,14 +1549,15 @@ impl VigilApp {
     fn draw_tasks_tab(&mut self, ui: &mut egui::Ui, p: Palette, now: Instant) {
         ui.horizontal(|ui| {
             let input_w = (ui.available_width() - 56.0).max(120.0);
+            let task_hint = self.tr("Add a task...", "Yeni görev ekle...");
             let resp = ui.add_sized(
                 [input_w, 24.0],
                 TextEdit::singleline(&mut self.new_task_input)
-                    .hint_text("Yeni görev ekle...")
+                    .hint_text(task_hint)
                     .font(FontId::proportional(11.5)),
             );
             let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
-            if (ui.small_button("Ekle").clicked() || enter)
+            if (ui.small_button(self.tr("Add", "Ekle")).clicked() || enter)
                 && self.journal.add_task(&self.new_task_input).is_some()
             {
                 self.new_task_input.clear();
@@ -1436,9 +1570,12 @@ impl VigilApp {
         if tasks.is_empty() {
             ui.add_space(14.0);
             ui.label(
-                RichText::new("Bu oturum için görev ekleyin. Tamamlananlar XP sesiyle işaretlenir.")
-                    .font(FontId::proportional(11.5))
-                    .color(p.text_muted),
+                RichText::new(self.tr(
+                    "Add tasks for this session. Completed items play a chime.",
+                    "Bu oturum için görev ekleyin. Tamamlananlar sesli onay verir.",
+                ))
+                .font(FontId::proportional(11.5))
+                .color(p.text_muted),
             );
             return;
         }
@@ -1508,15 +1645,18 @@ impl VigilApp {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             if ui
                                 .small_button("x")
-                                .on_hover_text("Görevi sil")
+                                .on_hover_text(self.tr("Delete task", "Görevi sil"))
                                 .clicked()
                             {
                                 delete_id = Some(task.id.clone());
                             }
                             if !task.done
                                 && ui
-                                    .small_button("Odak")
-                                    .on_hover_text("Bu görevi aktif not olarak seç")
+                                    .small_button(self.tr("Focus", "Odak"))
+                                    .on_hover_text(self.tr(
+                                        "Set as active session note",
+                                        "Bu görevi aktif not olarak seç",
+                                    ))
                                     .clicked()
                             {
                                 focus_title = Some(task.title.clone());
@@ -1533,7 +1673,7 @@ impl VigilApp {
             if done {
                 self.audio.play_task_complete();
                 self.interaction_at = Some(now);
-                self.show_toast("Görev tamamlandı.", p.rattrapante, now);
+                self.show_toast(self.tr("Task completed.", "Görev tamamlandı."), p.rattrapante, now);
             } else {
                 self.audio.play_pusher_click();
             }
@@ -1543,13 +1683,20 @@ impl VigilApp {
         }
         if let Some(title) = focus_title {
             self.note_input = title.clone();
-            self.show_toast(format!("Odak: {title}"), p.accent_sweep, now);
+            self.show_toast(format!("{}: {title}", self.tr("Focus", "Odak")), p.accent_sweep, now);
             self.push_live_status(now);
         }
 
         if tasks.iter().any(|t| t.done) {
             ui.add_space(2.0);
-            if text_nav_button(ui, "Tamamlananları temizle", false, p).clicked() {
+            if text_nav_button(
+                ui,
+                self.tr("Clear completed", "Tamamlananları temizle"),
+                false,
+                p,
+            )
+            .clicked()
+            {
                 self.journal.clear_completed_tasks();
             }
         }
@@ -1559,21 +1706,25 @@ impl VigilApp {
         let mut master_vol = self.audio.volume();
         ui.horizontal(|ui| {
             ui.label(
-                RichText::new("Ses Mikseri")
+                RichText::new(self.tr("Sound Mixer", "Ses Mikseri"))
                     .font(FontId::proportional(11.5))
                     .color(p.text_primary),
             );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui
                     .add_sized([72.0, 14.0], egui::Slider::new(&mut master_vol, 0.0..=1.0).show_value(false))
-                    .on_hover_text("Ana ses seviyesi")
+                    .on_hover_text(self.tr("Master volume", "Ana ses seviyesi"))
                     .changed()
                 {
                     self.audio.set_volume(master_vol);
                 }
                 if text_nav_button(
                     ui,
-                    if self.audio.is_muted() { "Aç" } else { "Sus" },
+                    if self.audio.is_muted() {
+                        self.tr("Unmute", "Aç")
+                    } else {
+                        self.tr("Mute", "Sus")
+                    },
                     self.audio.is_muted(),
                     p,
                 )
@@ -1581,8 +1732,11 @@ impl VigilApp {
                 {
                     self.audio.toggle_mute();
                 }
-                if text_nav_button(ui, "Dünya", false, p)
-                    .on_hover_text("Bu dünyanın önerilen ses miksini yükle")
+                if text_nav_button(ui, self.tr("World", "Dünya"), false, p)
+                    .on_hover_text(self.tr(
+                        "Load recommended mix for this world",
+                        "Bu dünyanın önerilen ses miksini yükle",
+                    ))
                     .clicked()
                 {
                     self.audio.apply_world_preset(self.theme);
@@ -1646,13 +1800,13 @@ impl VigilApp {
                     .add_sized(
                         [54.0, 16.0],
                         egui::Label::new(
-                            RichText::new(ch.short_label_tr())
+                            RichText::new(ch.short_label(self.lang))
                                 .font(FontId::proportional(10.8))
                                 .color(lbl_col),
                         )
                         .sense(Sense::click()),
                     )
-                    .on_hover_text(ch.label_tr());
+                    .on_hover_text(ch.label(self.lang));
                 if lbl.clicked() {
                     let next = if active { 0.0 } else { 0.60 };
                     self.audio.set_channel_level(ch, next);
@@ -1678,9 +1832,12 @@ impl VigilApp {
         if laps.is_empty() {
             ui.add_space(16.0);
             ui.label(
-                RichText::new("Henüz tur bölünmedi. Çalışırken L tuşuna veya Tur düğmesine basın.")
-                    .font(FontId::proportional(11.5))
-                    .color(p.text_muted),
+                RichText::new(self.tr(
+                    "No laps yet. Press L or click Lap while running.",
+                    "Henüz tur bölünmedi. Çalışırken L tuşuna veya Tur düğmesine basın.",
+                ))
+                .font(FontId::proportional(11.5))
+                .color(p.text_muted),
             );
             return;
         }
@@ -1758,7 +1915,7 @@ impl VigilApp {
                         grid_rect.top() + row as f32 * (cell + gap) + cell * 0.5,
                     ),
                     Align2::LEFT_CENTER,
-                    weekday_short_tr(date.weekday()),
+                    weekday_short(date.weekday(), self.lang),
                     FontId::proportional(9.5),
                     p.text_muted,
                 );
@@ -1800,15 +1957,17 @@ impl VigilApp {
                 hovered_info = Some(format!(
                     "{}: {}",
                     date.format("%d.%m.%Y"),
-                    format_duration_human_tr(*secs)
+                    format_duration_human(*secs, self.lang)
                 ));
             }
         }
         ui.add_space(2.0);
         ui.label(
-            RichText::new(hovered_info.unwrap_or_else(|| "Kutu üzerine gelin".into()))
-                .font(FontId::proportional(10.2))
-                .color(p.text_muted),
+            RichText::new(
+                hovered_info.unwrap_or_else(|| self.tr("Hover a cell for details", "Kutu üzerine gelin").into()),
+            )
+            .font(FontId::proportional(10.2))
+            .color(p.text_muted),
         );
 
         ui.add_space(3.0);
@@ -1842,11 +2001,19 @@ impl VigilApp {
                     );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.label(
-                            RichText::new(format!(
-                                "{} (%{})",
-                                format_duration_human_tr(st.total_secs),
-                                (st.share * 100.0).round() as u32
-                            ))
+                            RichText::new(if self.lang == Lang::En {
+                                format!(
+                                    "{} ({}%)",
+                                    format_duration_human(st.total_secs, self.lang),
+                                    (st.share * 100.0).round() as u32
+                                )
+                            } else {
+                                format!(
+                                    "{} (%{})",
+                                    format_duration_human(st.total_secs, self.lang),
+                                    (st.share * 100.0).round() as u32
+                                )
+                            })
                             .font(FontId::proportional(10.4))
                             .color(p.text_secondary),
                         );
@@ -1857,24 +2024,28 @@ impl VigilApp {
 
         ui.add_space(5.0);
         ui.horizontal(|ui| {
-            if compact_quiet_action(ui, "MD Kopyala", p).clicked() {
-                let md = self.journal.render_markdown_report(today);
+            if compact_quiet_action(ui, self.tr("Copy MD", "MD Kopyala"), p).clicked() {
+                let md = self.journal.render_markdown_report(today, self.lang);
                 ui.ctx().copy_text(md);
-                self.show_toast("Markdown raporu kopyalandı.", p.rattrapante, now);
+                self.show_toast(
+                    self.tr("Markdown report copied.", "Markdown raporu kopyalandı."),
+                    p.rattrapante,
+                    now,
+                );
             }
-            if compact_quiet_action(ui, "CSV Kaydet", p).clicked() {
+            if compact_quiet_action(ui, self.tr("Save CSV", "CSV Kaydet"), p).clicked() {
                 let csv = self.journal.render_csv();
                 let out_path = self
                     .journal
                     .path()
-                    .with_file_name(format!("vigil-rapor-{today}.csv"));
+                    .with_file_name(format!("vigil-report-{today}.csv"));
                 match std::fs::write(&out_path, csv) {
                     Ok(()) => self.show_toast(
-                        format!("Kaydedildi: {}", out_path.display()),
+                        format!("{}: {}", self.tr("Saved", "Kaydedildi"), out_path.display()),
                         p.rattrapante,
                         now,
                     ),
-                    Err(e) => self.show_toast(format!("Hata: {e}"), p.break_accent, now),
+                    Err(e) => self.show_toast(format!("{}: {e}", self.tr("Error", "Hata")), p.break_accent, now),
                 }
             }
         });
@@ -1885,9 +2056,12 @@ impl VigilApp {
         if sessions.is_empty() {
             ui.add_space(16.0);
             ui.label(
-                RichText::new("Henüz oturum yok. Kaydedilen çalışmalar burada görünür.")
-                    .font(FontId::proportional(11.5))
-                    .color(p.text_muted),
+                RichText::new(self.tr(
+                    "No sessions yet. Saved study blocks appear here.",
+                    "Henüz oturum yok. Kaydedilen çalışmalar burada görünür.",
+                ))
+                .font(FontId::proportional(11.5))
+                .color(p.text_muted),
             );
             return;
         }
@@ -1914,19 +2088,28 @@ impl VigilApp {
                     );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.label(
-                            RichText::new(format_duration_human_tr(s.duration_secs))
+                            RichText::new(format_duration_human(s.duration_secs, self.lang))
                                 .font(FontId::proportional(11.2))
                                 .color(p.text_secondary),
                         );
                     });
                 });
                 ui.label(
-                    RichText::new(format!(
-                        "{} / {} / Saflık %{}",
-                        s.finished_at.format("%d.%m %H:%M"),
-                        s.mode_label,
-                        s.purity_percent
-                    ))
+                    RichText::new(if self.lang == Lang::En {
+                        format!(
+                            "{} / {} / Purity {}%",
+                            s.finished_at.format("%d.%m %H:%M"),
+                            s.mode_label,
+                            s.purity_percent
+                        )
+                    } else {
+                        format!(
+                            "{} / {} / Saflık %{}",
+                            s.finished_at.format("%d.%m %H:%M"),
+                            s.mode_label,
+                            s.purity_percent
+                        )
+                    })
                     .font(FontId::proportional(10.2))
                     .color(p.text_muted),
                 );
@@ -1937,27 +2120,46 @@ impl VigilApp {
 
     fn draw_help_window(&mut self, ctx: &egui::Context, p: Palette) {
         let mut open = self.show_help;
-        egui::Window::new("Kısayollar")
+        let rows: [(&str, &str); 13] = if self.lang == Lang::En {
+            [
+                ("Space", "Start / Pause"),
+                ("Tab", "Toggle journal, tasks & mixer drawer"),
+                ("G", "Cycle world (5 HD themes)"),
+                ("Click", "Interact with scene (cat / fire / meteor)"),
+                ("L", "Split lap"),
+                ("B", "Take earned break or return to focus"),
+                ("D", "Mark distraction"),
+                ("S / Enter", "Save session"),
+                ("R", "Reset"),
+                ("M", "Cycle sound mix"),
+                ("1-9", "Select subject"),
+                ("Z", "Zen compact mode (640x360)"),
+                ("P", "Always on top"),
+            ]
+        } else {
+            [
+                ("Boşluk", "Başlat / Duraklat"),
+                ("Tab", "Günlük, görev ve ses mikseri paneli"),
+                ("G", "Dünya değiştir (5 tema)"),
+                ("Tıkla", "Sahneyle etkileşim (kedi / ateş / meteor)"),
+                ("L", "Tur böl"),
+                ("B", "Kazanılan molaya geç veya odağa dön"),
+                ("D", "Dikkat dağıldı işaretle"),
+                ("S / Enter", "Oturumu kaydet"),
+                ("R", "Sıfırla"),
+                ("M", "Ses karışımını değiştir"),
+                ("1-9", "Ders seçimi"),
+                ("Z", "Zen kompakt mod (640x360)"),
+                ("P", "Her zaman üstte tut"),
+            ]
+        };
+        egui::Window::new(self.tr("Shortcuts", "Kısayollar"))
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
             .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
             .show(ctx, |ui| {
-                for (k, desc) in [
-                    ("Boşluk", "Başlat / Duraklat"),
-                    ("Tab", "Günlük, görev ve ses mikseri paneli"),
-                    ("G", "Dünya değiştir (5 tema)"),
-                    ("Tıkla", "Sahneyle etkileşim (kedi / ateş / meteor)"),
-                    ("L", "Tur böl"),
-                    ("B", "Kazanılan molaya geç veya odağa dön"),
-                    ("D", "Dikkat dağıldı işaretle"),
-                    ("S / Enter", "Oturumu kaydet"),
-                    ("R", "Sıfırla"),
-                    ("M", "Ses karışımını değiştir"),
-                    ("1-9", "Ders seçimi"),
-                    ("Z", "Zen kompakt mod (640x360)"),
-                    ("P", "Her zaman üstte tut"),
-                ] {
+                for (k, desc) in rows {
                     ui.horizontal(|ui| {
                         ui.label(
                             RichText::new(format!("{k:<10}"))
@@ -2361,7 +2563,7 @@ fn build_app_icon() -> egui::IconData {
     }
 }
 
-pub fn run_gui_with_demo(demo: Option<DemoShot>) -> eframe::Result<()> {
+pub fn run_gui_with_demo(demo: Option<DemoShot>, lang_override: Option<Lang>) -> eframe::Result<()> {
     let initial_size = match demo {
         Some(DemoShot::Zen) => [640.0, 360.0],
         _ => [1280.0, 720.0],
@@ -2377,6 +2579,6 @@ pub fn run_gui_with_demo(demo: Option<DemoShot>) -> eframe::Result<()> {
     eframe::run_native(
         "VIGIL",
         native_options,
-        Box::new(move |cc| Ok(Box::new(VigilApp::new(cc, demo)))),
+        Box::new(move |cc| Ok(Box::new(VigilApp::new(cc, demo, lang_override)))),
     )
 }

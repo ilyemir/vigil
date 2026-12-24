@@ -1,3 +1,4 @@
+use crate::theme::Lang;
 use serde::{Deserialize, Serialize};
 use std::time::Instant;
 
@@ -27,16 +28,25 @@ impl Default for StudyMode {
 }
 
 impl StudyMode {
-    pub fn short_label(&self) -> String {
-        match self {
-            Self::Flowmodoro { ratio } => format!("AKIŞ {}:1", ratio.round() as u32),
-            Self::Chronometer => "KRONOMETRE".to_string(),
-            Self::Pomodoro {
-                work_mins,
-                short_break_mins,
-                ..
-            } => format!("POMO {work_mins}/{short_break_mins}"),
+    pub fn short_label_lang(&self, lang: Lang) -> String {
+        match (lang, self) {
+            (Lang::En, Self::Flowmodoro { ratio }) => format!("FLOW {}:1", ratio.round() as u32),
+            (Lang::En, Self::Chronometer) => "CHRONO".to_string(),
+            (Lang::Tr, Self::Flowmodoro { ratio }) => format!("AKIŞ {}:1", ratio.round() as u32),
+            (Lang::Tr, Self::Chronometer) => "KRONOMETRE".to_string(),
+            (
+                _,
+                Self::Pomodoro {
+                    work_mins,
+                    short_break_mins,
+                    ..
+                },
+            ) => format!("POMO {work_mins}/{short_break_mins}"),
         }
+    }
+
+    pub fn short_label(&self) -> String {
+        self.short_label_lang(Lang::En)
     }
 
     pub fn kind_id(&self) -> &'static str {
@@ -75,11 +85,18 @@ impl Phase {
         matches!(self, Self::Focus)
     }
 
-    pub fn label_tr(&self) -> &'static str {
-        match self {
-            Self::Focus => "ODAK",
-            Self::Break { is_long: true, .. } => "UZUN MOLA",
-            Self::Break { is_long: false, .. } => "MOLA",
+    pub fn label(&self, lang: Lang) -> &'static str {
+        match lang {
+            Lang::En => match self {
+                Self::Focus => "FOCUS",
+                Self::Break { is_long: true, .. } => "LONG BREAK",
+                Self::Break { is_long: false, .. } => "BREAK",
+            },
+            Lang::Tr => match self {
+                Self::Focus => "ODAK",
+                Self::Break { is_long: true, .. } => "UZUN MOLA",
+                Self::Break { is_long: false, .. } => "MOLA",
+            },
         }
     }
 }
@@ -188,22 +205,44 @@ pub fn format_clock_whole(secs: u64) -> String {
     }
 }
 
-/// Formats a duration concisely in Turkish (e.g. `2s 14dk`, `45dk 12sn`, `38sn`).
-pub fn format_duration_human_tr(secs: u64) -> String {
+/// Formats a duration concisely in English or Turkish (e.g. `2h 14m` / `2s 14dk`).
+pub fn format_duration_human(secs: u64, lang: Lang) -> String {
     let h = secs / 3600;
     let m = (secs % 3600) / 60;
     let s = secs % 60;
-    if h > 0 {
-        format!("{h}s {m:02}dk")
-    } else if m > 0 {
-        if s > 0 {
-            format!("{m}dk {s:02}sn")
-        } else {
-            format!("{m}dk")
+    match lang {
+        Lang::En => {
+            if h > 0 {
+                format!("{h}h {m:02}m")
+            } else if m > 0 {
+                if s > 0 {
+                    format!("{m}m {s:02}s")
+                } else {
+                    format!("{m}m")
+                }
+            } else {
+                format!("{s}s")
+            }
         }
-    } else {
-        format!("{s}sn")
+        Lang::Tr => {
+            if h > 0 {
+                format!("{h}s {m:02}dk")
+            } else if m > 0 {
+                if s > 0 {
+                    format!("{m}dk {s:02}sn")
+                } else {
+                    format!("{m}dk")
+                }
+            } else {
+                format!("{s}sn")
+            }
+        }
     }
+}
+
+#[cfg(test)]
+pub fn format_duration_human_tr(secs: u64) -> String {
+    format_duration_human(secs, Lang::Tr)
 }
 
 /// Pure, deterministic timing engine parameterized by `Instant` for exact testing.
@@ -401,7 +440,7 @@ impl ChronometerEngine {
         let index = self.laps.len() + 1;
         let label = custom_label
             .filter(|s| !s.trim().is_empty())
-            .unwrap_or_else(|| format!("Tur {index:02}"));
+            .unwrap_or_else(|| format!("Lap {index:02}"));
         let record = LapRecord {
             index,
             split_secs: split,

@@ -1,9 +1,11 @@
-use crate::engine::format_duration_human_tr;
+use crate::engine::format_duration_human;
+use crate::theme::Lang;
 use chrono::{DateTime, Datelike, Duration as ChronoDuration, Local, NaiveDate, Weekday};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
 use std::process::{Command, Stdio};
 
 /// Subject category with accent color hex string.
@@ -58,6 +60,22 @@ pub struct StudyTask {
     pub done: bool,
 }
 
+impl KnightRank {
+    pub fn title(&self, lang: Lang) -> &'static str {
+        match lang {
+            Lang::En => match self.level {
+                1 => "Ember Keeper",
+                2 => "Night Wanderer",
+                3 => "Camp Sentinel",
+                4 => "Iron Will",
+                5 => "Star Knight",
+                _ => "Arcane Sage",
+            },
+            Lang::Tr => self.title_tr,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct JournalData {
     version: u32,
@@ -66,16 +84,19 @@ struct JournalData {
     sessions: Vec<StudySession>,
     #[serde(default)]
     tasks: Vec<StudyTask>,
+    #[serde(default)]
+    lang: Lang,
 }
 
 impl Default for JournalData {
     fn default() -> Self {
         Self {
-            version: 2,
+            version: 3,
             daily_goal_mins: 180,
             subjects: default_subjects(),
             sessions: Vec::new(),
             tasks: Vec::new(),
+            lang: Lang::En,
         }
     }
 }
@@ -83,28 +104,28 @@ impl Default for JournalData {
 pub fn default_subjects() -> Vec<Subject> {
     vec![
         Subject {
-            id: "mat".into(),
-            name: "Matematik".into(),
+            id: "math".into(),
+            name: "Mathematics".into(),
             color_hex: "#E08A3C".into(),
         },
         Subject {
             id: "algo".into(),
-            name: "Algoritma & Rust".into(),
+            name: "Algorithms & Rust".into(),
             color_hex: "#8EC07C".into(),
         },
         Subject {
-            id: "fiz".into(),
-            name: "Fizik".into(),
+            id: "phys".into(),
+            name: "Physics".into(),
             color_hex: "#7DAEA3".into(),
         },
         Subject {
-            id: "okuma".into(),
-            name: "Okuma & Not".into(),
+            id: "read".into(),
+            name: "Reading & Notes".into(),
             color_hex: "#D3869B".into(),
         },
         Subject {
-            id: "soru".into(),
-            name: "Soru Çözümü".into(),
+            id: "sets".into(),
+            name: "Problem Sets".into(),
             color_hex: "#E78A4E".into(),
         },
     ]
@@ -130,7 +151,18 @@ pub fn live_status_path() -> PathBuf {
     {
         return PathBuf::from(dir).join("vigil-live.json");
     }
-    PathBuf::from("/tmp/vigil-live.json")
+    std::env::temp_dir().join("vigil-live.json")
+}
+
+/// Cross-platform atomic file replace (`fs::rename` fails on Windows if `dst` exists).
+fn replace_file_atomic(tmp: &Path, dst: &Path) -> std::io::Result<()> {
+    #[cfg(windows)]
+    {
+        if dst.exists() {
+            let _ = fs::remove_file(dst);
+        }
+    }
+    fs::rename(tmp, dst)
 }
 
 /// Persistent study journal backed by atomic JSON writes.
@@ -171,14 +203,14 @@ impl Journal {
         let subjects = default_subjects();
         let mut sessions = Vec::new();
         let notes = [
-            "Türev Fasikülü: Test 3",
-            "Böl ve Fethet & Dinamik Programlama",
-            "Elektromanyetizma: Maxwell Özeti",
-            "Temiz Kod Böl. 4 Notları",
-            "Deneme Sınavı Analizi",
-            "İntegral Hacim Soruları",
+            "Calculus Set: Test 3",
+            "Divide & Conquer / Dynamic Programming",
+            "Electromagnetism: Maxwell Summary",
+            "Clean Code Ch. 4 Notes",
+            "Practice Exam Review",
+            "Integral Volume Problems",
             "Rust Ownership & Lifetimes",
-            "Optik Kırılma Problemleri",
+            "Optics Refraction Drills",
         ];
 
         // Deterministic PRNG so screenshots are reproducible.
@@ -223,7 +255,7 @@ impl Journal {
                     subject_name: subj.name.clone(),
                     note: notes[(next_u64() as usize) % notes.len()].into(),
                     mode_label: if b % 2 == 0 {
-                        "AKIŞ 5:1".into()
+                        "FLOW 5:1".into()
                     } else {
                         "POMO 50/10".into()
                     },
@@ -240,9 +272,9 @@ impl Journal {
 
         // Seed today's completed focus blocks (~2h 18m before the active session).
         let today_blocks = [
-            (0usize, 3240u64, "Limit & Süreklilik Özeti", "AKIŞ 5:1", 0u32, 100u8, true),
-            (1usize, 2640u64, "Graf Algoritmaları: Dijkstra", "AKIŞ 5:1", 1u32, 93u8, true),
-            (2usize, 2400u64, "Harmonik Hareket Test 2", "POMO 50/10", 1u32, 90u8, false),
+            (0usize, 3240u64, "Limits & Continuity Review", "FLOW 5:1", 0u32, 100u8, true),
+            (1usize, 2640u64, "Graph Algorithms: Dijkstra", "FLOW 5:1", 1u32, 93u8, true),
+            (2usize, 2400u64, "Harmonic Motion Set 2", "POMO 50/10", 1u32, 90u8, false),
         ];
         for (i, (s_idx, secs, note, mode, dist, purity, deep)) in today_blocks.into_iter().enumerate() {
             let subj = &subjects[s_idx];
@@ -269,22 +301,22 @@ impl Journal {
         let tasks = vec![
             StudyTask {
                 id: "demo-task-1".into(),
-                title: "Türev fasikülü Test 4 çöz".into(),
+                title: "Finish Calculus problem set 4".into(),
                 done: false,
             },
             StudyTask {
                 id: "demo-task-2".into(),
-                title: "Rust lifetimes bölüm özeti çıkar".into(),
+                title: "Summarize Rust lifetimes chapter".into(),
                 done: false,
             },
             StudyTask {
                 id: "demo-task-3".into(),
-                title: "Elektromanyetizma formül kartları".into(),
+                title: "Electromagnetism formula sheet".into(),
                 done: true,
             },
             StudyTask {
                 id: "demo-task-4".into(),
-                title: "Deneme sınavı yanlış analizi".into(),
+                title: "Review mock exam mistakes".into(),
                 done: true,
             },
         ];
@@ -293,11 +325,12 @@ impl Journal {
         Self {
             path: tmp_path,
             data: JournalData {
-                version: 2,
+                version: 3,
                 daily_goal_mins: 180,
                 subjects,
                 sessions,
                 tasks,
+                lang: Lang::En,
             },
         }
     }
@@ -312,7 +345,7 @@ impl Journal {
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
         let tmp = self.path.with_extension("json.tmp");
         fs::write(&tmp, json)?;
-        fs::rename(&tmp, &self.path)?;
+        replace_file_atomic(&tmp, &self.path)?;
         Ok(())
     }
 
@@ -371,6 +404,15 @@ impl Journal {
 
     pub fn set_daily_goal_mins(&mut self, mins: u32) {
         self.data.daily_goal_mins = mins.clamp(15, 960);
+    }
+
+    pub fn lang(&self) -> Lang {
+        self.data.lang
+    }
+
+    pub fn set_lang(&mut self, lang: Lang) {
+        self.data.lang = lang;
+        let _ = self.save();
     }
 
     pub fn add_subject(&mut self, name: &str) -> Option<Subject> {
@@ -578,63 +620,114 @@ impl Journal {
         out
     }
 
-    pub fn render_markdown_report(&self, today: NaiveDate) -> String {
+    pub fn render_markdown_report(&self, today: NaiveDate, lang: Lang) -> String {
         let today_secs = self.today_focus_secs(today);
         let week_secs = self.week_focus_secs(today);
         let streak = self.streak_days(today);
         let avg_purity = self.average_purity_percent(Some(7), today);
         let breakdown = self.subject_breakdown(Some(30), today);
+        let en = lang == Lang::En;
 
         let mut md = String::new();
-        md.push_str(&format!("# VIGIL Çalışma Raporu: {today}\n\n"));
-        md.push_str(&format!(
-            "- **Bugün:** {} / Hedef: {}\n",
-            format_duration_human_tr(today_secs),
-            format_duration_human_tr(self.daily_goal_mins() as u64 * 60)
-        ));
-        md.push_str(&format!(
-            "- **Son 7 Gün:** {}\n",
-            format_duration_human_tr(week_secs)
-        ));
-        md.push_str(&format!("- **Seri:** {streak} gün\n"));
-        md.push_str(&format!("- **Ort. Odak Saflığı (7g):** %{avg_purity}\n\n"));
-
-        md.push_str("## Ders Dağılımı (Son 30 Gün)\n\n");
-        if breakdown.is_empty() {
-            md.push_str("_Henüz kayıtlı çalışma oturumu yok._\n\n");
-        } else {
-            md.push_str("| Ders | Süre | Pay | Oturum |\n|---|---:|---:|---:|\n");
-            for st in &breakdown {
-                md.push_str(&format!(
-                    "| {} | {} | %{} | {} |\n",
-                    st.name,
-                    format_duration_human_tr(st.total_secs),
-                    (st.share * 100.0).round() as u32,
-                    st.sessions
-                ));
+        if en {
+            md.push_str(&format!("# VIGIL Study Report: {today}\n\n"));
+            md.push_str(&format!(
+                "- **Today:** {} / Goal: {}\n",
+                format_duration_human(today_secs, lang),
+                format_duration_human(self.daily_goal_mins() as u64 * 60, lang)
+            ));
+            md.push_str(&format!(
+                "- **Last 7 Days:** {}\n",
+                format_duration_human(week_secs, lang)
+            ));
+            md.push_str(&format!("- **Streak:** {streak}d\n"));
+            md.push_str(&format!("- **Avg Purity (7d):** {avg_purity}%\n\n"));
+            md.push_str("## Subject Breakdown (Last 30 Days)\n\n");
+            if breakdown.is_empty() {
+                md.push_str("_No study sessions recorded yet._\n\n");
+            } else {
+                md.push_str("| Subject | Time | Share | Sessions |\n|---|---:|---:|---:|\n");
+                for st in &breakdown {
+                    md.push_str(&format!(
+                        "| {} | {} | {}% | {} |\n",
+                        st.name,
+                        format_duration_human(st.total_secs, lang),
+                        (st.share * 100.0).round() as u32,
+                        st.sessions
+                    ));
+                }
+                md.push('\n');
             }
-            md.push('\n');
-        }
-
-        md.push_str("## Son Oturumlar\n\n");
-        let recent: Vec<&StudySession> = self.data.sessions.iter().rev().take(20).collect();
-        if recent.is_empty() {
-            md.push_str("_Kayıt yok._\n");
+            md.push_str("## Recent Sessions\n\n");
+            let recent: Vec<&StudySession> = self.data.sessions.iter().rev().take(20).collect();
+            if recent.is_empty() {
+                md.push_str("_No records._\n");
+            } else {
+                md.push_str("| Date | Subject | Mode | Duration | Purity | Note |\n|---|---|---|---:|---:|---|\n");
+                for s in recent {
+                    let flow = if s.entered_deep_flow { " *" } else { "" };
+                    let note = s.note.replace('|', "/");
+                    md.push_str(&format!(
+                        "| {} | {} | {} | {}{} | {}% | {} |\n",
+                        s.finished_at.format("%Y-%m-%d %H:%M"),
+                        s.subject_name,
+                        s.mode_label,
+                        format_duration_human(s.duration_secs, lang),
+                        flow,
+                        s.purity_percent,
+                        note
+                    ));
+                }
+            }
         } else {
-            md.push_str("| Tarih | Ders | Mod | Süre | Saflık | Not |\n|---|---|---|---:|---:|---|\n");
-            for s in recent {
-                let flow = if s.entered_deep_flow { " ★" } else { "" };
-                let note = s.note.replace('|', "/");
-                md.push_str(&format!(
-                    "| {} | {} | {} | {}{} | %{} | {} |\n",
-                    s.finished_at.format("%Y-%m-%d %H:%M"),
-                    s.subject_name,
-                    s.mode_label,
-                    format_duration_human_tr(s.duration_secs),
-                    flow,
-                    s.purity_percent,
-                    note
-                ));
+            md.push_str(&format!("# VIGIL Çalışma Raporu: {today}\n\n"));
+            md.push_str(&format!(
+                "- **Bugün:** {} / Hedef: {}\n",
+                format_duration_human(today_secs, lang),
+                format_duration_human(self.daily_goal_mins() as u64 * 60, lang)
+            ));
+            md.push_str(&format!(
+                "- **Son 7 Gün:** {}\n",
+                format_duration_human(week_secs, lang)
+            ));
+            md.push_str(&format!("- **Seri:** {streak} gün\n"));
+            md.push_str(&format!("- **Ort. Odak Saflığı (7g):** %{avg_purity}\n\n"));
+            md.push_str("## Ders Dağılımı (Son 30 Gün)\n\n");
+            if breakdown.is_empty() {
+                md.push_str("_Henüz kayıtlı çalışma oturumu yok._\n\n");
+            } else {
+                md.push_str("| Ders | Süre | Pay | Oturum |\n|---|---:|---:|---:|\n");
+                for st in &breakdown {
+                    md.push_str(&format!(
+                        "| {} | {} | %{} | {} |\n",
+                        st.name,
+                        format_duration_human(st.total_secs, lang),
+                        (st.share * 100.0).round() as u32,
+                        st.sessions
+                    ));
+                }
+                md.push('\n');
+            }
+            md.push_str("## Son Oturumlar\n\n");
+            let recent: Vec<&StudySession> = self.data.sessions.iter().rev().take(20).collect();
+            if recent.is_empty() {
+                md.push_str("_Kayıt yok._\n");
+            } else {
+                md.push_str("| Tarih | Ders | Mod | Süre | Saflık | Not |\n|---|---|---|---:|---:|---|\n");
+                for s in recent {
+                    let flow = if s.entered_deep_flow { " *" } else { "" };
+                    let note = s.note.replace('|', "/");
+                    md.push_str(&format!(
+                        "| {} | {} | {} | {}{} | %{} | {} |\n",
+                        s.finished_at.format("%Y-%m-%d %H:%M"),
+                        s.subject_name,
+                        s.mode_label,
+                        format_duration_human(s.duration_secs, lang),
+                        flow,
+                        s.purity_percent,
+                        note
+                    ));
+                }
             }
         }
         md
@@ -697,7 +790,7 @@ impl LiveStatusSnapshot {
         if let Ok(json) = serde_json::to_string(self)
             && fs::write(&tmp, json).is_ok()
         {
-            let _ = fs::rename(&tmp, &path);
+            let _ = replace_file_atomic(&tmp, &path);
         }
     }
 
@@ -705,8 +798,8 @@ impl LiveStatusSnapshot {
         let snap = Self {
             active: false,
             running: false,
-            phase: "ODAK".into(),
-            mode: "KAPALI".into(),
+            phase: "FOCUS".into(),
+            mode: "OFF".into(),
             subject: String::new(),
             note: String::new(),
             display_time: "00:00".into(),
@@ -733,37 +826,54 @@ impl LiveStatusSnapshot {
     }
 }
 
-/// Formats Turkish weekday short label (`Pzt`..`Paz`).
-pub fn weekday_short_tr(wd: Weekday) -> &'static str {
-    match wd {
-        Weekday::Mon => "Pzt",
-        Weekday::Tue => "Sal",
-        Weekday::Wed => "Çar",
-        Weekday::Thu => "Per",
-        Weekday::Fri => "Cum",
-        Weekday::Sat => "Cmt",
-        Weekday::Sun => "Paz",
+/// Formats localized weekday short label (`Mon`..`Sun` or `Pzt`..`Paz`).
+pub fn weekday_short(wd: Weekday, lang: Lang) -> &'static str {
+    match lang {
+        Lang::En => match wd {
+            Weekday::Mon => "Mon",
+            Weekday::Tue => "Tue",
+            Weekday::Wed => "Wed",
+            Weekday::Thu => "Thu",
+            Weekday::Fri => "Fri",
+            Weekday::Sat => "Sat",
+            Weekday::Sun => "Sun",
+        },
+        Lang::Tr => match wd {
+            Weekday::Mon => "Pzt",
+            Weekday::Tue => "Sal",
+            Weekday::Wed => "Çar",
+            Weekday::Thu => "Per",
+            Weekday::Fri => "Cum",
+            Weekday::Sat => "Cmt",
+            Weekday::Sun => "Paz",
+        },
     }
 }
 
 /// Produces drop-in Waybar custom-module JSON.
-pub fn format_waybar_json(snapshot: Option<&LiveStatusSnapshot>, journal: &Journal) -> String {
+pub fn format_waybar_json(
+    snapshot: Option<&LiveStatusSnapshot>,
+    journal: &Journal,
+    lang: Lang,
+) -> String {
     let today = Local::now().date_naive();
     let today_secs = journal.today_focus_secs(today);
     let streak = journal.streak_days(today);
+    let en = lang == Lang::En;
 
     let (text, alt, class, tooltip) = match snapshot {
         Some(s) if s.active => {
-            let prefix = if s.phase.contains("MOLA") {
-                "MOLA"
+            let is_brk = s.phase.contains("BREAK") || s.phase.contains("MOLA");
+            let prefix = if is_brk {
+                if en { "BREAK" } else { "MOLA" }
             } else if s.deep_flow {
-                "★"
+                "*"
             } else if s.running {
                 "●"
             } else {
                 "‖"
             };
-            let class = if s.phase.contains("MOLA") {
+            let class = if is_brk {
                 "break"
             } else if s.deep_flow {
                 "deep-flow"
@@ -773,32 +883,55 @@ pub fn format_waybar_json(snapshot: Option<&LiveStatusSnapshot>, journal: &Journ
                 "paused"
             };
             let text = format!("{prefix} {}", s.display_time);
-            let mut tip = format!("VIGIL: {} ({})\nDers: {}", s.mode, s.phase, s.subject);
+            let mut tip = if en {
+                format!("VIGIL: {} ({})\nSubject: {}", s.mode, s.phase, s.subject)
+            } else {
+                format!("VIGIL: {} ({})\nDers: {}", s.mode, s.phase, s.subject)
+            };
             if !s.note.is_empty() {
-                tip.push_str(&format!("\nNot: {}", s.note));
+                tip.push_str(&format!("\n{}: {}", if en { "Note" } else { "Not" }, s.note));
             }
             if s.earned_break_secs > 0 {
                 tip.push_str(&format!(
-                    "\nKazanılan Mola: +{}",
-                    format_duration_human_tr(s.earned_break_secs)
+                    "\n{}: +{}",
+                    if en { "Earned Break" } else { "Kazanılan Mola" },
+                    format_duration_human(s.earned_break_secs, lang)
                 ));
             }
-            tip.push_str(&format!(
-                "\nOdak Saflığı: %{}\nBugün: {} · Seri: {}g",
-                s.purity_percent,
-                format_duration_human_tr(today_secs),
-                streak
-            ));
+            if en {
+                tip.push_str(&format!(
+                    "\nPurity: {}%\nToday: {} · Streak: {}d",
+                    s.purity_percent,
+                    format_duration_human(today_secs, lang),
+                    streak
+                ));
+            } else {
+                tip.push_str(&format!(
+                    "\nOdak Saflığı: %{}\nBugün: {} · Seri: {}g",
+                    s.purity_percent,
+                    format_duration_human(today_secs, lang),
+                    streak
+                ));
+            }
             (text, class, class, tip)
         }
         _ => {
-            let text = format!("VIGIL {}", format_duration_human_tr(today_secs));
-            let tip = format!(
-                "VIGIL (Beklemede)\nBugün: {} / {}\nSeri: {} gün",
-                format_duration_human_tr(today_secs),
-                format_duration_human_tr(journal.daily_goal_mins() as u64 * 60),
-                streak
-            );
+            let text = format!("VIGIL {}", format_duration_human(today_secs, lang));
+            let tip = if en {
+                format!(
+                    "VIGIL (Idle)\nToday: {} / {}\nStreak: {}d",
+                    format_duration_human(today_secs, lang),
+                    format_duration_human(journal.daily_goal_mins() as u64 * 60, lang),
+                    streak
+                )
+            } else {
+                format!(
+                    "VIGIL (Beklemede)\nBugün: {} / {}\nSeri: {} gün",
+                    format_duration_human(today_secs, lang),
+                    format_duration_human(journal.daily_goal_mins() as u64 * 60, lang),
+                    streak
+                )
+            };
             (text, "idle", "idle", tip)
         }
     };
@@ -812,14 +945,50 @@ pub fn format_waybar_json(snapshot: Option<&LiveStatusSnapshot>, journal: &Journ
     .to_string()
 }
 
-/// Sends a non-blocking desktop notification via `notify-send` if installed.
+/// Sends a non-blocking cross-platform desktop notification (Linux, macOS, Windows).
 pub fn notify_desktop(summary: &str, body: &str) {
-    let _ = Command::new("notify-send")
-        .args(["--app-name=Vigil", summary, body])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn();
+    #[cfg(target_os = "linux")]
+    {
+        let _ = Command::new("notify-send")
+            .args(["--app-name=Vigil", summary, body])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let esc = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"");
+        let script = format!(
+            "display notification \"{}\" with title \"VIGIL\" subtitle \"{}\"",
+            esc(body),
+            esc(summary)
+        );
+        let _ = Command::new("osascript")
+            .args(["-e", &script])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let esc = |s: &str| s.replace('\'', "''");
+        let ps = format!(
+            "Add-Type -AssemblyName System.Windows.Forms; $n = New-Object System.Windows.Forms.NotifyIcon; $n.Icon = [System.Drawing.SystemIcons]::Information; $n.Visible = $true; $n.ShowBalloonTip(3500, '{}', '{}', 'Info'); Start-Sleep -Seconds 4; $n.Dispose()",
+            esc(summary),
+            esc(body)
+        );
+        let _ = Command::new("powershell")
+            .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &ps])
+            .creation_flags(CREATE_NO_WINDOW)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
+    }
 }
 
 #[cfg(test)]
@@ -883,8 +1052,8 @@ mod tests {
         assert_eq!(heatmap.len(), 84);
         assert_eq!(heatmap.iter().map(|(_, s)| *s).sum::<u64>(), 4800);
 
-        let md = loaded.render_markdown_report(today);
-        assert!(md.contains("VIGIL Çalışma Raporu"));
+        let md = loaded.render_markdown_report(today, Lang::En);
+        assert!(md.contains("VIGIL Study Report"));
         assert!(md.contains("Matematik"));
 
         let csv = loaded.render_csv();
@@ -893,9 +1062,9 @@ mod tests {
         let snap = LiveStatusSnapshot {
             active: true,
             running: true,
-            phase: "ODAK".into(),
-            mode: "AKIŞ 5:1".into(),
-            subject: "Matematik".into(),
+            phase: "FOCUS".into(),
+            mode: "FLOW 5:1".into(),
+            subject: "Mathematics".into(),
             note: "Test 4".into(),
             display_time: "42:10".into(),
             elapsed_secs: 2530,
@@ -904,7 +1073,7 @@ mod tests {
             deep_flow: true,
             updated_unix: Local::now().timestamp(),
         };
-        let waybar = format_waybar_json(Some(&snap), &loaded);
+        let waybar = format_waybar_json(Some(&snap), &loaded, Lang::En);
         let parsed: serde_json::Value = serde_json::from_str(&waybar).unwrap();
         assert_eq!(parsed["class"], "deep-flow");
         assert!(parsed["text"].as_str().unwrap().contains("42:10"));

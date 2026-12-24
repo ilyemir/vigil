@@ -1,9 +1,14 @@
 [package]
 name = "vigil"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
-description = "VIGIL: Lightweight Rust study chronometer with 5 HD pixel-art worlds, Flowmodoro engine, multi-layer procedural DSP sound mixer, and Braille TUI"
+authors = ["ilyemir"]
+description = "Lightweight cross-platform Rust study chronometer with 5 HD pixel-art worlds, Flowmodoro engine, 6-channel procedural DSP sound mixer, and Braille TUI"
 license = "MIT"
+repository = "https://github.com/ilyemir/vigil"
+readme = "README.md"
+keywords = ["pomodoro", "flowmodoro", "study-timer", "pixel-art", "chronometer"]
+categories = ["gui", "command-line-utilities"]
 
 [dependencies]
 clap = { version = "4.6", features = ["derive"] }
@@ -11,12 +16,15 @@ serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 chrono = { version = "0.4", features = ["serde"] }
 dirs = "7.0"
-eframe = { version = "0.38.1", default-features = false, features = ["glow", "default_fonts", "wayland", "x11", "clipboard"] }
+eframe = { version = "0.38.1", default-features = false, features = ["glow", "default_fonts", "clipboard"] }
 egui = "0.38.1"
 rodio = { version = "0.21.1", default-features = false, features = ["playback"] }
 ratatui = { version = "0.30.2", default-features = false, features = ["crossterm"] }
 crossterm = "0.29.0"
 image = { version = "0.25", default-features = false, features = ["png"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+eframe = { version = "0.38.1", default-features = false, features = ["wayland", "x11"] }
 
 [profile.release]
 opt-level = 3

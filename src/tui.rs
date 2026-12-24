@@ -1,9 +1,10 @@
 use crate::audio::AudioEngine;
 use crate::engine::{
     ChronometerEngine, DEEP_FLOW_THRESHOLD_SECS, EngineEvent, StudyMode, format_clock_tenths,
-    format_clock_whole, format_duration_human_tr, lap_pace_deltas,
+    format_clock_whole, format_duration_human, lap_pace_deltas,
 };
 use crate::journal::{Journal, LiveStatusSnapshot, StudySession, notify_desktop};
+use crate::theme::{Lang, ThemeKind};
 use chrono::Local;
 use crossterm::event::{self, Event, KeyCode, KeyEventKind};
 use ratatui::Frame;
@@ -20,6 +21,7 @@ use std::time::{Duration, Instant};
 
 /// Pure view model passed to `render_tui_frame` so frames can be rendered headlessly in tests.
 pub struct TuiViewModel {
+    pub lang: Lang,
     pub mode_label: String,
     pub phase_label: String,
     pub subject_name: String,
@@ -43,6 +45,7 @@ pub struct TuiViewModel {
 
 /// Renders one complete interactive Braille chronometer frame.
 pub fn render_tui_frame(frame: &mut Frame<'_>, vm: &TuiViewModel) {
+    let en = vm.lang == Lang::En;
     let bg_border = Color::Rgb(0x3B, 0x32, 0x54);
     let accent = if vm.is_break {
         Color::Rgb(0xE0, 0x62, 0x5E)
@@ -65,7 +68,6 @@ pub fn render_tui_frame(frame: &mut Frame<'_>, vm: &TuiViewModel) {
         .constraints([Constraint::Percentage(46), Constraint::Percentage(54)])
         .split(root[0]);
 
-    // Left Pane: Rotating Braille-dot analog chronometer dial
     let dial_canvas = Canvas::default()
         .block(
             Block::default()
@@ -87,7 +89,6 @@ pub fn render_tui_frame(frame: &mut Frame<'_>, vm: &TuiViewModel) {
                 color: Color::Rgb(0x63, 0x5D, 0x53),
             });
 
-            // 12 radial hour/5-min batons
             for i in 0..12 {
                 let a = FRAC_PI_2 - (i as f64 / 12.0) * TAU;
                 let inner = if i % 3 == 0 { 0.78 } else { 0.85 };
@@ -100,7 +101,6 @@ pub fn render_tui_frame(frame: &mut Frame<'_>, vm: &TuiViewModel) {
                 });
             }
 
-            // Rattrapante secondary lap hand
             if let Some(lap_s) = vm.lap_angle_secs {
                 let la = FRAC_PI_2 - ((lap_s % 60.0) / 60.0) * TAU;
                 ctx.draw(&CanvasLine {
@@ -112,7 +112,6 @@ pub fn render_tui_frame(frame: &mut Frame<'_>, vm: &TuiViewModel) {
                 });
             }
 
-            // Main sweep hand
             let ha = FRAC_PI_2 - ((vm.dial_angle_secs % 60.0) / 60.0) * TAU;
             ctx.draw(&CanvasLine {
                 x1: -ha.cos() * 0.20,
@@ -129,7 +128,6 @@ pub fn render_tui_frame(frame: &mut Frame<'_>, vm: &TuiViewModel) {
         });
     frame.render_widget(dial_canvas, cols[0]);
 
-    // Right Pane: Telemetry, Goal Gauge, Soundscape & Laps
     let right = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
@@ -140,15 +138,28 @@ pub fn render_tui_frame(frame: &mut Frame<'_>, vm: &TuiViewModel) {
         ])
         .split(cols[1]);
 
-    let run_badge = if vm.running { "● ÇALIŞIYOR" } else { "‖ DURAKLATILDI" };
+    let run_badge = match (en, vm.running) {
+        (true, true) => "● RUNNING",
+        (true, false) => "‖ PAUSED",
+        (false, true) => "● ÇALIŞIYOR",
+        (false, false) => "‖ DURAKLATILDI",
+    };
     let flow_line = if vm.deep_flow {
         Span::styled(
-            "  ★ 1.25× DERİN AKIŞ",
+            if en {
+                "  * 1.25x DEEP FLOW"
+            } else {
+                "  * 1.25x DERİN AKIŞ"
+            },
             Style::default().fg(accent).add_modifier(Modifier::BOLD),
         )
     } else if vm.earned_break_secs > 0 {
         Span::styled(
-            format!("  Mola: +{}", format_clock_whole(vm.earned_break_secs)),
+            format!(
+                "  {}: +{}",
+                if en { "Break" } else { "Mola" },
+                format_clock_whole(vm.earned_break_secs)
+            ),
             Style::default().fg(sage),
         )
     } else {
@@ -157,13 +168,13 @@ pub fn render_tui_frame(frame: &mut Frame<'_>, vm: &TuiViewModel) {
 
     let info_lines = vec![
         Line::from(vec![
-            Span::styled("Mod: ", Style::default().fg(muted)),
+            Span::styled(if en { "Mode: " } else { "Mod: " }, Style::default().fg(muted)),
             Span::styled(&vm.mode_label, Style::default().fg(text).add_modifier(Modifier::BOLD)),
             Span::raw("   "),
             Span::styled(run_badge, Style::default().fg(if vm.running { accent } else { muted })),
         ]),
         Line::from(vec![
-            Span::styled("Ders: ", Style::default().fg(muted)),
+            Span::styled(if en { "Subject: " } else { "Ders: " }, Style::default().fg(muted)),
             Span::styled(&vm.subject_name, Style::default().fg(sage).add_modifier(Modifier::BOLD)),
         ]),
         Line::from(""),
@@ -175,10 +186,21 @@ pub fn render_tui_frame(frame: &mut Frame<'_>, vm: &TuiViewModel) {
             flow_line,
         ]),
         Line::from(vec![
-            Span::styled("Saflık: ", Style::default().fg(muted)),
-            Span::styled(format!("%{}", vm.purity_percent), Style::default().fg(text)),
+            Span::styled(if en { "Purity: " } else { "Saflık: " }, Style::default().fg(muted)),
             Span::styled(
-                format!("  (Dağılma: {})  Seri: {} gün", vm.distractions, vm.streak_days),
+                if en {
+                    format!("{}%", vm.purity_percent)
+                } else {
+                    format!("%{}", vm.purity_percent)
+                },
+                Style::default().fg(text),
+            ),
+            Span::styled(
+                if en {
+                    format!("  (Distractions: {})  Streak: {}d", vm.distractions, vm.streak_days)
+                } else {
+                    format!("  (Dağılma: {})  Seri: {} gün", vm.distractions, vm.streak_days)
+                },
                 Style::default().fg(muted),
             ),
         ]),
@@ -186,23 +208,31 @@ pub fn render_tui_frame(frame: &mut Frame<'_>, vm: &TuiViewModel) {
 
     let info_widget = Paragraph::new(info_lines).block(
         Block::default()
-            .title(" Durum ")
+            .title(if en { " Status " } else { " Durum " })
             .borders(Borders::ALL)
             .border_style(Style::default().fg(bg_border)),
     );
     frame.render_widget(info_widget, right[0]);
 
     let ratio = (vm.today_secs as f64 / vm.goal_secs.max(1) as f64).clamp(0.0, 1.0);
-    let goal_label = format!(
-        "Bugün {} / {} (%{})",
-        format_duration_human_tr(vm.today_secs),
-        format_duration_human_tr(vm.goal_secs),
-        (ratio * 100.0).round() as u32
-    );
+    let pct = (ratio * 100.0).round() as u32;
+    let goal_label = if en {
+        format!(
+            "Today {} / {} ({pct}%)",
+            format_duration_human(vm.today_secs, vm.lang),
+            format_duration_human(vm.goal_secs, vm.lang),
+        )
+    } else {
+        format!(
+            "Bugün {} / {} (%{pct})",
+            format_duration_human(vm.today_secs, vm.lang),
+            format_duration_human(vm.goal_secs, vm.lang),
+        )
+    };
     let gauge = Gauge::default()
         .block(
             Block::default()
-                .title(" Günlük Hedef ")
+                .title(if en { " Daily Goal " } else { " Günlük Hedef " })
                 .borders(Borders::ALL)
                 .border_style(Style::default().fg(bg_border)),
         )
@@ -223,11 +253,18 @@ pub fn render_tui_frame(frame: &mut Frame<'_>, vm: &TuiViewModel) {
     let sound = Paragraph::new(Line::from(vec![
         Span::styled("DSP: ", Style::default().fg(muted)),
         Span::styled(&vm.soundscape_label, Style::default().fg(text)),
-        Span::styled(format!("   Ses: %{}", vm.volume_percent), Style::default().fg(muted)),
+        Span::styled(
+            if en {
+                format!("   Vol: {}%", vm.volume_percent)
+            } else {
+                format!("   Ses: %{}", vm.volume_percent)
+            },
+            Style::default().fg(muted),
+        ),
     ]))
     .block(
         Block::default()
-            .title(" Akustik Laboratuvar ")
+            .title(if en { " Acoustic Lab " } else { " Akustik Laboratuvar " })
             .borders(Borders::ALL)
             .border_style(Style::default().fg(bg_border)),
     );
@@ -236,8 +273,8 @@ pub fn render_tui_frame(frame: &mut Frame<'_>, vm: &TuiViewModel) {
     let rows: Vec<Row> = if vm.laps.is_empty() {
         vec![Row::new(vec![
             Cell::from("-"),
-            Cell::from("Henüz tur yok"),
-            Cell::from("[l] Tur Böl"),
+            Cell::from(if en { "No laps yet" } else { "Henüz tur yok" }),
+            Cell::from(if en { "[l] Split Lap" } else { "[l] Tur Böl" }),
         ])]
     } else {
         vm.laps
@@ -262,20 +299,27 @@ pub fn render_tui_frame(frame: &mut Frame<'_>, vm: &TuiViewModel) {
         ],
     )
     .header(
-        Row::new(vec!["#", "Süre", "Tempo"])
-            .style(Style::default().fg(muted).add_modifier(Modifier::BOLD)),
+        Row::new(if en {
+            vec!["#", "Split", "Pace"]
+        } else {
+            vec!["#", "Süre", "Tempo"]
+        })
+        .style(Style::default().fg(muted).add_modifier(Modifier::BOLD)),
     )
     .block(
         Block::default()
-            .title(" Rattrapante Turları ")
+            .title(if en { " Rattrapante Laps " } else { " Rattrapante Turları " })
             .borders(Borders::ALL)
             .border_style(Style::default().fg(bg_border)),
     );
     frame.render_widget(table, right[3]);
 
-    // Footer keymap
     let help = if vm.message.is_empty() {
-        "[Space] Başlat/Dur  [l] Tur  [b] Mola  [d] Dağıldı  [s] Kaydet  [m] Mod  [Tab] Ders  [a] Ses  [q] Çık"
+        if en {
+            "[Space] Run/Pause [l] Lap [b] Break [d] Dist [s] Save [m] Mode [Tab] Subj [a] Sound [q] Quit"
+        } else {
+            "[Space] Başlat/Dur  [l] Tur  [b] Mola  [d] Dağıldı  [s] Kaydet  [m] Mod  [Tab] Ders  [a] Ses  [q] Çık"
+        }
     } else {
         &vm.message
     };
@@ -286,7 +330,7 @@ pub fn render_tui_frame(frame: &mut Frame<'_>, vm: &TuiViewModel) {
     frame.render_widget(footer, root[1]);
 }
 
-pub fn run_tui() -> io::Result<()> {
+pub fn run_tui(lang_override: Option<Lang>) -> io::Result<()> {
     let original_hook = panic::take_hook();
     panic::set_hook(Box::new(move |info| {
         ratatui::restore();
@@ -294,16 +338,21 @@ pub fn run_tui() -> io::Result<()> {
     }));
 
     let mut terminal = ratatui::init();
-    let result = run_tui_loop(&mut terminal);
+    let result = run_tui_loop(&mut terminal, lang_override);
     ratatui::restore();
     LiveStatusSnapshot::clear_inactive();
     result
 }
 
-fn run_tui_loop(terminal: &mut ratatui::DefaultTerminal) -> io::Result<()> {
+fn run_tui_loop(
+    terminal: &mut ratatui::DefaultTerminal,
+    lang_override: Option<Lang>,
+) -> io::Result<()> {
     let mut engine = ChronometerEngine::default();
     let mut audio = AudioEngine::new();
     let mut journal = Journal::load();
+    let lang = lang_override.unwrap_or_else(|| journal.lang());
+    let en = lang == Lang::En;
     let mut subj_idx = 0usize;
     let mut message = String::new();
     let mut msg_until = Instant::now();
@@ -325,7 +374,11 @@ fn run_tui_loop(terminal: &mut ratatui::DefaultTerminal) -> io::Result<()> {
                     set_msg(
                         &mut message,
                         &mut msg_until,
-                        "★ DERİN AKIŞ! 1.25× mola çarpanı aktif.".into(),
+                        if en {
+                            "* DEEP FLOW! 1.25x break multiplier active.".into()
+                        } else {
+                            "* DERİN AKIŞ! 1.25x mola çarpanı aktif.".into()
+                        },
                         now,
                     );
                 }
@@ -337,12 +390,23 @@ fn run_tui_loop(terminal: &mut ratatui::DefaultTerminal) -> io::Result<()> {
                         persist_summary(&mut journal, subj_idx, summary);
                     }
                     audio.play_singing_bowl_chime();
-                    let label = next_phase.label_tr();
-                    notify_desktop("VIGIL", &format!("Yeni aşama: {label}"));
+                    let label = next_phase.label(lang);
+                    notify_desktop(
+                        "VIGIL",
+                        &if en {
+                            format!("Next phase: {label}")
+                        } else {
+                            format!("Yeni aşama: {label}")
+                        },
+                    );
                     set_msg(
                         &mut message,
                         &mut msg_until,
-                        format!("Aşama tamamlandı → {label}"),
+                        if en {
+                            format!("Phase completed -> {label}")
+                        } else {
+                            format!("Aşama tamamlandı -> {label}")
+                        },
                         now,
                     );
                 }
@@ -358,14 +422,14 @@ fn run_tui_loop(terminal: &mut ratatui::DefaultTerminal) -> io::Result<()> {
             .get(subj_idx)
             .or_else(|| journal.subjects().first())
             .cloned();
-        let subj_name = subj.map_or_else(|| "Genel".into(), |s| s.name);
+        let subj_name = subj.map_or_else(|| if en { "General".into() } else { "Genel".into() }, |s| s.name);
 
         if now.duration_since(last_live) >= Duration::from_secs(1) {
             let snap = LiveStatusSnapshot {
                 active: true,
                 running: engine.is_running(),
-                phase: engine.phase().label_tr().into(),
-                mode: engine.mode().short_label(),
+                phase: engine.phase().label(lang).into(),
+                mode: engine.mode().short_label_lang(lang),
                 subject: subj_name.clone(),
                 note: String::new(),
                 display_time: format_clock_whole(engine.display_secs(now).ceil() as u64),
@@ -395,7 +459,7 @@ fn run_tui_loop(terminal: &mut ratatui::DefaultTerminal) -> io::Result<()> {
                 let d_str = if engine.laps().len() == 1 {
                     "-".into()
                 } else if d < -0.05 {
-                    format!("−{}", format_clock_tenths(d.abs()))
+                    format!("-{}", format_clock_tenths(d.abs()))
                 } else if d > 0.05 {
                     format!("+{}", format_clock_tenths(d))
                 } else {
@@ -406,8 +470,9 @@ fn run_tui_loop(terminal: &mut ratatui::DefaultTerminal) -> io::Result<()> {
             .collect();
 
         let vm = TuiViewModel {
-            mode_label: engine.mode().short_label(),
-            phase_label: engine.phase().label_tr().into(),
+            lang,
+            mode_label: engine.mode().short_label_lang(lang),
+            phase_label: engine.phase().label(lang).into(),
             subject_name: subj_name,
             display_clock: format_clock_tenths(engine.display_secs(now)),
             dial_angle_secs: engine.display_secs(now),
@@ -425,7 +490,7 @@ fn run_tui_loop(terminal: &mut ratatui::DefaultTerminal) -> io::Result<()> {
             today_secs: journal.today_focus_secs(today) + live_focus,
             goal_secs: journal.daily_goal_mins() as u64 * 60,
             streak_days: journal.streak_days(today),
-            soundscape_label: audio.active_summary_tr(),
+            soundscape_label: audio.active_summary(lang),
             volume_percent: (audio.volume() * 100.0).round() as u8,
             laps: laps_vm,
             message: message.clone(),
@@ -454,7 +519,11 @@ fn run_tui_loop(terminal: &mut ratatui::DefaultTerminal) -> io::Result<()> {
                         set_msg(
                             &mut message,
                             &mut msg_until,
-                            format!("Tur {:02}: {}", lap.index, format_clock_tenths(lap.split_secs)),
+                            if en {
+                                format!("Lap {:02}: {}", lap.index, format_clock_tenths(lap.split_secs))
+                            } else {
+                                format!("Tur {:02}: {}", lap.index, format_clock_tenths(lap.split_secs))
+                            },
                             now,
                         );
                     }
@@ -470,14 +539,22 @@ fn run_tui_loop(terminal: &mut ratatui::DefaultTerminal) -> io::Result<()> {
                         set_msg(
                             &mut message,
                             &mut msg_until,
-                            format!("Mola başladı: {}", format_duration_human_tr(earned)),
+                            if en {
+                                format!("Break started: {}", format_duration_human(earned, lang))
+                            } else {
+                                format!("Mola başladı: {}", format_duration_human(earned, lang))
+                            },
                             now,
                         );
                     } else {
                         set_msg(
                             &mut message,
                             &mut msg_until,
-                            "Mola için en az 1 dk çalışın.".into(),
+                            if en {
+                                "Focus at least 1m to earn a break.".into()
+                            } else {
+                                "Mola için en az 1 dk çalışın.".into()
+                            },
                             now,
                         );
                     }
@@ -488,7 +565,11 @@ fn run_tui_loop(terminal: &mut ratatui::DefaultTerminal) -> io::Result<()> {
                     set_msg(
                         &mut message,
                         &mut msg_until,
-                        format!("Dikkat dağılması #{c}"),
+                        if en {
+                            format!("Distraction #{c}")
+                        } else {
+                            format!("Dikkat dağılması #{c}")
+                        },
                         now,
                     );
                 }
@@ -500,7 +581,11 @@ fn run_tui_loop(terminal: &mut ratatui::DefaultTerminal) -> io::Result<()> {
                         set_msg(
                             &mut message,
                             &mut msg_until,
-                            format!("Oturum kaydedildi: {}", format_duration_human_tr(secs)),
+                            if en {
+                                format!("Session saved: {}", format_duration_human(secs, lang))
+                            } else {
+                                format!("Oturum kaydedildi: {}", format_duration_human(secs, lang))
+                            },
                             now,
                         );
                     }
@@ -527,11 +612,15 @@ fn run_tui_loop(terminal: &mut ratatui::DefaultTerminal) -> io::Result<()> {
                     }
                 }
                 KeyCode::Char('a') => {
-                    let next = audio.cycle_quick_mix(crate::theme::ThemeKind::Knight);
+                    let next = audio.cycle_quick_mix(ThemeKind::Knight, lang);
                     set_msg(
                         &mut message,
                         &mut msg_until,
-                        format!("Ses ortamı: {next}"),
+                        if en {
+                            format!("Sound mix: {next}")
+                        } else {
+                            format!("Ses ortamı: {next}")
+                        },
                         now,
                     );
                 }
@@ -562,7 +651,7 @@ fn persist_summary(
         .cloned();
     let (id, name) = match subj {
         Some(s) => (s.id, s.name),
-        None => ("genel".into(), "Genel".into()),
+        None => ("general".into(), "General".into()),
     };
     journal.record_session(StudySession {
         id: format!("ses-{}", Local::now().timestamp_millis()),
@@ -580,7 +669,7 @@ fn persist_summary(
     });
 }
 
-/// Serializes a headless `104×30` demo Braille TUI frame as JSON cells for asset rendering.
+/// Serializes a headless `104x30` demo Braille TUI frame as JSON cells for asset rendering.
 pub fn demo_tui_cells_json() -> String {
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
@@ -591,9 +680,10 @@ pub fn demo_tui_cells_json() -> String {
     let backend = TestBackend::new(width, height);
     let mut terminal = Terminal::new(backend).expect("test backend");
     let vm = TuiViewModel {
-        mode_label: "AKIŞ 5:1".into(),
-        phase_label: "ODAK".into(),
-        subject_name: "Algoritma & Rust".into(),
+        lang: Lang::En,
+        mode_label: "FLOW 5:1".into(),
+        phase_label: "FOCUS".into(),
+        subject_name: "Algorithms & Rust".into(),
         display_clock: "38:42.6".into(),
         dial_angle_secs: 42.6,
         lap_angle_secs: Some(9.0),
@@ -606,13 +696,13 @@ pub fn demo_tui_cells_json() -> String {
         today_secs: 8280,
         goal_secs: 10800,
         streak_days: 6,
-        soundscape_label: "Kamp Ateşi".into(),
+        soundscape_label: "Campfire".into(),
         volume_percent: 52,
         laps: vec![
-            (1, "08:32.4".into(), "−01:08.1".into()),
+            (1, "08:32.4".into(), "-01:08.1".into()),
             (2, "10:48.1".into(), "+01:07.6".into()),
             (3, "09:49.2".into(), "+00:08.7".into()),
-            (4, "09:32.9".into(), "−00:07.6".into()),
+            (4, "09:32.9".into(), "-00:07.6".into()),
         ],
         message: String::new(),
     };
@@ -666,9 +756,10 @@ mod tests {
         let backend = TestBackend::new(100, 32);
         let mut terminal = Terminal::new(backend).unwrap();
         let vm = TuiViewModel {
-            mode_label: "AKIŞ 5:1".into(),
-            phase_label: "ODAK".into(),
-            subject_name: "Algoritma & Rust".into(),
+            lang: Lang::En,
+            mode_label: "FLOW 5:1".into(),
+            phase_label: "FOCUS".into(),
+            subject_name: "Algorithms & Rust".into(),
             display_clock: "37:14.2".into(),
             dial_angle_secs: 14.2,
             lap_angle_secs: Some(6.0),
@@ -681,9 +772,9 @@ mod tests {
             today_secs: 5400,
             goal_secs: 10800,
             streak_days: 5,
-            soundscape_label: "Kamp Ateşi".into(),
+            soundscape_label: "Campfire".into(),
             volume_percent: 45,
-            laps: vec![(1, "12:04.1".into(), "−00:45.0".into())],
+            laps: vec![(1, "12:04.1".into(), "-00:45.0".into())],
             message: String::new(),
         };
 
@@ -697,8 +788,8 @@ mod tests {
             text.push('\n');
         }
         assert!(text.contains("VIGIL"));
-        assert!(text.contains("Algoritma & Rust"));
+        assert!(text.contains("Algorithms & Rust"));
         assert!(text.contains("37:14.2"));
-        assert!(text.contains("DERİN AKIŞ"));
+        assert!(text.contains("DEEP FLOW"));
     }
 }

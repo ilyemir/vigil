@@ -1,5 +1,31 @@
 use egui::{Color32, CornerRadius, FontData, FontDefinitions, FontFamily, Stroke, Visuals};
+use serde::{Deserialize, Serialize};
 use std::sync::Arc;
+
+/// Interface language (English default for global users, Turkish toggle persisted in `journal.json`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, clap::ValueEnum)]
+#[serde(rename_all = "lowercase")]
+pub enum Lang {
+    #[default]
+    En,
+    Tr,
+}
+
+impl Lang {
+    pub fn toggle(self) -> Self {
+        match self {
+            Self::En => Self::Tr,
+            Self::Tr => Self::En,
+        }
+    }
+
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::En => "EN",
+            Self::Tr => "TR",
+        }
+    }
+}
 
 /// Five low-strain 16-bit pixel-art worlds. Each palette derives its single accent
 /// from the primary light source inside its scene (`DESIGN.md`).
@@ -27,13 +53,22 @@ impl ThemeKind {
         Self::ALL[(idx + 1) % Self::ALL.len()]
     }
 
-    pub fn label_tr(self) -> &'static str {
-        match self {
-            Self::Knight => "Şövalye",
-            Self::Cat => "Kedi",
-            Self::Cyberpunk => "Night City",
-            Self::Station => "İstasyon",
-            Self::Orbit => "Orbit",
+    pub fn label(self, lang: Lang) -> &'static str {
+        match lang {
+            Lang::En => match self {
+                Self::Knight => "Knight",
+                Self::Cat => "Cat",
+                Self::Cyberpunk => "Night City",
+                Self::Station => "Station",
+                Self::Orbit => "Orbit",
+            },
+            Lang::Tr => match self {
+                Self::Knight => "Şövalye",
+                Self::Cat => "Kedi",
+                Self::Cyberpunk => "Night City",
+                Self::Station => "İstasyon",
+                Self::Orbit => "Orbit",
+            },
         }
     }
 

@@ -1,4 +1,4 @@
-use crate::theme::ThemeKind;
+use crate::theme::{Lang, ThemeKind};
 use rodio::{ChannelCount, OutputStream, OutputStreamBuilder, SampleRate, Source};
 use std::f32::consts::TAU;
 use std::sync::Arc;
@@ -35,25 +35,45 @@ impl AmbientChannel {
         self as usize
     }
 
-    pub fn label_tr(self) -> &'static str {
-        match self {
-            Self::Campfire => "Kamp Ateşi",
-            Self::Rain => "Yağmur",
-            Self::CatPurr => "Kedi Mırıltısı",
-            Self::BrownDeep => "Derin Uğultu",
-            Self::GammaBinaural => "40Hz Gama",
-            Self::Tick => "Tıkırtı",
+    pub fn label(self, lang: Lang) -> &'static str {
+        match lang {
+            Lang::En => match self {
+                Self::Campfire => "Campfire",
+                Self::Rain => "Rain",
+                Self::CatPurr => "Cat Purr",
+                Self::BrownDeep => "Deep Hum",
+                Self::GammaBinaural => "40Hz Gamma",
+                Self::Tick => "Tick",
+            },
+            Lang::Tr => match self {
+                Self::Campfire => "Kamp Ateşi",
+                Self::Rain => "Yağmur",
+                Self::CatPurr => "Kedi Mırıltısı",
+                Self::BrownDeep => "Derin Uğultu",
+                Self::GammaBinaural => "40Hz Gama",
+                Self::Tick => "Tıkırtı",
+            },
         }
     }
 
-    pub fn short_label_tr(self) -> &'static str {
-        match self {
-            Self::Campfire => "Ateş",
-            Self::Rain => "Yağmur",
-            Self::CatPurr => "Kedi",
-            Self::BrownDeep => "Uğultu",
-            Self::GammaBinaural => "Gama",
-            Self::Tick => "Tıkırtı",
+    pub fn short_label(self, lang: Lang) -> &'static str {
+        match lang {
+            Lang::En => match self {
+                Self::Campfire => "Fire",
+                Self::Rain => "Rain",
+                Self::CatPurr => "Purr",
+                Self::BrownDeep => "Hum",
+                Self::GammaBinaural => "Gamma",
+                Self::Tick => "Tick",
+            },
+            Lang::Tr => match self {
+                Self::Campfire => "Ateş",
+                Self::Rain => "Yağmur",
+                Self::CatPurr => "Kedi",
+                Self::BrownDeep => "Uğultu",
+                Self::GammaBinaural => "Gama",
+                Self::Tick => "Tıkırtı",
+            },
         }
     }
 }
@@ -118,19 +138,28 @@ impl SynthShared {
             .any(|a| f32::from_bits(a.load(Ordering::Relaxed)) > 0.005)
     }
 
-    pub fn active_summary_tr(&self) -> String {
+    pub fn active_summary(&self, lang: Lang) -> String {
         if self.is_muted() {
-            return "Kapalı".into();
+            return match lang {
+                Lang::En => "Muted".into(),
+                Lang::Tr => "Kapalı".into(),
+            };
         }
         let active: Vec<AmbientChannel> = AmbientChannel::ALL
             .into_iter()
             .filter(|&c| self.channel_level(c) > 0.01)
             .collect();
         match active.as_slice() {
-            [] => "Sessiz".into(),
-            [one] => one.label_tr().into(),
-            [a, b] => format!("{} + {}", a.short_label_tr(), b.short_label_tr()),
-            many => format!("{} Katman", many.len()),
+            [] => match lang {
+                Lang::En => "Off".into(),
+                Lang::Tr => "Sessiz".into(),
+            },
+            [one] => one.label(lang).into(),
+            [a, b] => format!("{} + {}", a.short_label(lang), b.short_label(lang)),
+            many => match lang {
+                Lang::En => format!("{} Layers", many.len()),
+                Lang::Tr => format!("{} Katman", many.len()),
+            },
         }
     }
 
@@ -848,19 +877,19 @@ impl AudioEngine {
         self.shared.any_active()
     }
 
-    pub fn active_summary_tr(&self) -> String {
-        self.shared.active_summary_tr()
+    pub fn active_summary(&self, lang: Lang) -> String {
+        self.shared.active_summary(lang)
     }
 
     /// Cycles through curated cozy mixes for quick bottom-bar / `M` / TUI switching.
-    pub fn cycle_quick_mix(&mut self, current_theme: ThemeKind) -> String {
-        let presets: [(&str, [f32; CHANNEL_COUNT]); 6] = [
-            ("Sessiz", [0.0; CHANNEL_COUNT]),
-            ("Kamp Ateşi", [0.78, 0.0, 0.0, 0.14, 0.0, 0.0]),
-            ("Yağmur + Kedi", [0.0, 0.62, 0.60, 0.0, 0.0, 0.0]),
-            ("Yağmur + Gama", [0.0, 0.56, 0.0, 0.16, 0.36, 0.0]),
-            ("Derin Uğultu", [0.0, 0.22, 0.0, 0.68, 0.0, 0.0]),
-            ("Tıkırtı", [0.0, 0.0, 0.0, 0.0, 0.0, 0.72]),
+    pub fn cycle_quick_mix(&mut self, current_theme: ThemeKind, lang: Lang) -> String {
+        let presets: [[f32; CHANNEL_COUNT]; 6] = [
+            [0.0; CHANNEL_COUNT],
+            [0.78, 0.0, 0.0, 0.14, 0.0, 0.0],
+            [0.0, 0.62, 0.60, 0.0, 0.0, 0.0],
+            [0.0, 0.56, 0.0, 0.16, 0.36, 0.0],
+            [0.0, 0.22, 0.0, 0.68, 0.0, 0.0],
+            [0.0, 0.0, 0.0, 0.0, 0.0, 0.72],
         ];
         if !self.any_active() {
             let levels = world_preset_levels(current_theme);
@@ -872,13 +901,12 @@ impl AudioEngine {
                 ThemeKind::Cyberpunk => 3,
                 ThemeKind::Station | ThemeKind::Orbit => 4,
             };
-            return self.active_summary_tr();
+            return self.active_summary(lang);
         }
         self.preset_idx = (self.preset_idx + 1) % presets.len();
-        let (_, levels) = presets[self.preset_idx];
-        self.shared.set_levels(levels);
+        self.shared.set_levels(presets[self.preset_idx]);
         self.customized = false;
-        self.active_summary_tr()
+        self.active_summary(lang)
     }
 
     pub fn volume(&self) -> f32 {
