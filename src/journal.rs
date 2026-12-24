@@ -50,21 +50,32 @@ pub struct SubjectStat {
     pub share: f32,
 }
 
+/// Lightweight study checklist item persisted in `journal.json`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StudyTask {
+    pub id: String,
+    pub title: String,
+    pub done: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct JournalData {
     version: u32,
     daily_goal_mins: u32,
     subjects: Vec<Subject>,
     sessions: Vec<StudySession>,
+    #[serde(default)]
+    tasks: Vec<StudyTask>,
 }
 
 impl Default for JournalData {
     fn default() -> Self {
         Self {
-            version: 1,
+            version: 2,
             daily_goal_mins: 180,
             subjects: default_subjects(),
             sessions: Vec::new(),
+            tasks: Vec::new(),
         }
     }
 }
@@ -105,6 +116,11 @@ pub const SUBJECT_PALETTE_ROTATION: [&str; 6] = [
 
 pub fn default_journal_path() -> PathBuf {
     let base = dirs::data_local_dir().unwrap_or_else(|| PathBuf::from("."));
+    base.join("vigil").join("journal.json")
+}
+
+fn legacy_kadran_journal_path() -> PathBuf {
+    let base = dirs::data_local_dir().unwrap_or_else(|| PathBuf::from("."));
     base.join("kadran").join("journal.json")
 }
 
@@ -112,9 +128,9 @@ pub fn live_status_path() -> PathBuf {
     if let Some(dir) = std::env::var_os("XDG_RUNTIME_DIR")
         && !dir.is_empty()
     {
-        return PathBuf::from(dir).join("kadran-live.json");
+        return PathBuf::from(dir).join("vigil-live.json");
     }
-    PathBuf::from("/tmp/kadran-live.json")
+    PathBuf::from("/tmp/vigil-live.json")
 }
 
 /// Persistent study journal backed by atomic JSON writes.
@@ -126,7 +142,18 @@ pub struct Journal {
 
 impl Journal {
     pub fn load() -> Self {
-        Self::load_from(default_journal_path())
+        let primary = default_journal_path();
+        if primary.exists() {
+            return Self::load_from(primary);
+        }
+        // Seamless auto-migration from legacy `kadran/journal.json` on first launch.
+        let legacy = legacy_kadran_journal_path();
+        if legacy.exists() {
+            let mut migrated = Self::load_from(&legacy);
+            migrated.path = primary;
+            return migrated;
+        }
+        Self::load_from(primary)
     }
 
     pub fn load_from(path: impl Into<PathBuf>) -> Self {
@@ -144,9 +171,9 @@ impl Journal {
         let subjects = default_subjects();
         let mut sessions = Vec::new();
         let notes = [
-            "Türev Fasikülü — Test 3",
+            "Türev Fasikülü: Test 3",
             "Böl ve Fethet & Dinamik Programlama",
-            "Elektromanyetizma — Maxwell Özeti",
+            "Elektromanyetizma: Maxwell Özeti",
             "Temiz Kod Böl. 4 Notları",
             "Deneme Sınavı Analizi",
             "İntegral Hacim Soruları",
@@ -214,7 +241,7 @@ impl Journal {
         // Seed today's completed focus blocks (~2h 18m before the active session).
         let today_blocks = [
             (0usize, 3240u64, "Limit & Süreklilik Özeti", "AKIŞ 5:1", 0u32, 100u8, true),
-            (1usize, 2640u64, "Graf Algoritmaları — Dijkstra", "AKIŞ 5:1", 1u32, 93u8, true),
+            (1usize, 2640u64, "Graf Algoritmaları: Dijkstra", "AKIŞ 5:1", 1u32, 93u8, true),
             (2usize, 2400u64, "Harmonik Hareket Test 2", "POMO 50/10", 1u32, 90u8, false),
         ];
         for (i, (s_idx, secs, note, mode, dist, purity, deep)) in today_blocks.into_iter().enumerate() {
@@ -239,14 +266,38 @@ impl Journal {
             });
         }
 
-        let tmp_path = std::env::temp_dir().join("kadran-demo-never-written.json");
+        let tasks = vec![
+            StudyTask {
+                id: "demo-task-1".into(),
+                title: "Türev fasikülü Test 4 çöz".into(),
+                done: false,
+            },
+            StudyTask {
+                id: "demo-task-2".into(),
+                title: "Rust lifetimes bölüm özeti çıkar".into(),
+                done: false,
+            },
+            StudyTask {
+                id: "demo-task-3".into(),
+                title: "Elektromanyetizma formül kartları".into(),
+                done: true,
+            },
+            StudyTask {
+                id: "demo-task-4".into(),
+                title: "Deneme sınavı yanlış analizi".into(),
+                done: true,
+            },
+        ];
+
+        let tmp_path = std::env::temp_dir().join("vigil-demo-never-written.json");
         Self {
             path: tmp_path,
             data: JournalData {
-                version: 1,
+                version: 2,
                 daily_goal_mins: 180,
                 subjects,
                 sessions,
+                tasks,
             },
         }
     }
@@ -275,6 +326,43 @@ impl Journal {
 
     pub fn sessions(&self) -> &[StudySession] {
         &self.data.sessions
+    }
+
+    pub fn tasks(&self) -> &[StudyTask] {
+        &self.data.tasks
+    }
+
+    pub fn add_task(&mut self, title: &str) -> Option<StudyTask> {
+        let trimmed = title.trim();
+        if trimmed.is_empty() {
+            return None;
+        }
+        let task = StudyTask {
+            id: format!("task-{}-{}", self.data.tasks.len(), Local::now().timestamp_millis()),
+            title: trimmed.to_string(),
+            done: false,
+        };
+        self.data.tasks.insert(0, task.clone());
+        let _ = self.save();
+        Some(task)
+    }
+
+    pub fn toggle_task(&mut self, id: &str) -> Option<bool> {
+        let task = self.data.tasks.iter_mut().find(|t| t.id == id)?;
+        task.done = !task.done;
+        let done = task.done;
+        let _ = self.save();
+        Some(done)
+    }
+
+    pub fn delete_task(&mut self, id: &str) {
+        self.data.tasks.retain(|t| t.id != id);
+        let _ = self.save();
+    }
+
+    pub fn clear_completed_tasks(&mut self) {
+        self.data.tasks.retain(|t| !t.done);
+        let _ = self.save();
     }
 
     pub fn daily_goal_mins(&self) -> u32 {
@@ -498,7 +586,7 @@ impl Journal {
         let breakdown = self.subject_breakdown(Some(30), today);
 
         let mut md = String::new();
-        md.push_str(&format!("# KADRAN Çalışma Raporu — {today}\n\n"));
+        md.push_str(&format!("# VIGIL Çalışma Raporu: {today}\n\n"));
         md.push_str(&format!(
             "- **Bugün:** {} / Hedef: {}\n",
             format_duration_human_tr(today_secs),
@@ -585,7 +673,7 @@ fn csv_escape(s: &str) -> String {
     }
 }
 
-/// Runtime IPC status snapshot written to `$XDG_RUNTIME_DIR/kadran-live.json`.
+/// Runtime IPC status snapshot written to `$XDG_RUNTIME_DIR/vigil-live.json`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LiveStatusSnapshot {
     pub active: bool,
@@ -685,7 +773,7 @@ pub fn format_waybar_json(snapshot: Option<&LiveStatusSnapshot>, journal: &Journ
                 "paused"
             };
             let text = format!("{prefix} {}", s.display_time);
-            let mut tip = format!("KADRAN — {} ({})\nDers: {}", s.mode, s.phase, s.subject);
+            let mut tip = format!("VIGIL: {} ({})\nDers: {}", s.mode, s.phase, s.subject);
             if !s.note.is_empty() {
                 tip.push_str(&format!("\nNot: {}", s.note));
             }
@@ -704,9 +792,9 @@ pub fn format_waybar_json(snapshot: Option<&LiveStatusSnapshot>, journal: &Journ
             (text, class, class, tip)
         }
         _ => {
-            let text = format!("KADRAN {}", format_duration_human_tr(today_secs));
+            let text = format!("VIGIL {}", format_duration_human_tr(today_secs));
             let tip = format!(
-                "KADRAN (Beklemede)\nBugün: {} / {}\nSeri: {} gün",
+                "VIGIL (Beklemede)\nBugün: {} / {}\nSeri: {} gün",
                 format_duration_human_tr(today_secs),
                 format_duration_human_tr(journal.daily_goal_mins() as u64 * 60),
                 streak
@@ -727,7 +815,7 @@ pub fn format_waybar_json(snapshot: Option<&LiveStatusSnapshot>, journal: &Journ
 /// Sends a non-blocking desktop notification via `notify-send` if installed.
 pub fn notify_desktop(summary: &str, body: &str) {
     let _ = Command::new("notify-send")
-        .args(["--app-name=Kadran", summary, body])
+        .args(["--app-name=Vigil", summary, body])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -740,7 +828,7 @@ mod tests {
 
     fn temp_path(name: &str) -> PathBuf {
         std::env::temp_dir().join(format!(
-            "kadran_test_{}_{}_{}.json",
+            "vigil_test_{}_{}_{}.json",
             name,
             std::process::id(),
             Local::now().timestamp_nanos_opt().unwrap_or(0)
@@ -775,21 +863,28 @@ mod tests {
         j.record_session(make_session(0, 2400, "Matematik", 94, true));
         j.record_session(make_session(1, 1800, "Fizik", 88, false));
         j.record_session(make_session(2, 600, "Matematik", 100, false));
+        let t1 = j.add_task("Test görevi 1").unwrap();
+        let t2 = j.add_task("Test görevi 2").unwrap();
+        assert_eq!(j.toggle_task(&t1.id), Some(true));
         j.set_daily_goal_mins(200);
         j.save().unwrap();
 
-        let loaded = Journal::load_from(&path);
+        let mut loaded = Journal::load_from(&path);
         assert_eq!(loaded.daily_goal_mins(), 200);
         assert_eq!(loaded.today_focus_secs(today), 2400);
         assert_eq!(loaded.week_focus_secs(today), 4800);
         assert_eq!(loaded.streak_days(today), 3);
+        assert_eq!(loaded.tasks().len(), 2);
+        loaded.clear_completed_tasks();
+        assert_eq!(loaded.tasks().len(), 1);
+        assert_eq!(loaded.tasks()[0].id, t2.id);
 
         let heatmap = loaded.last_84_days_heatmap(today);
         assert_eq!(heatmap.len(), 84);
         assert_eq!(heatmap.iter().map(|(_, s)| *s).sum::<u64>(), 4800);
 
         let md = loaded.render_markdown_report(today);
-        assert!(md.contains("KADRAN Çalışma Raporu"));
+        assert!(md.contains("VIGIL Çalışma Raporu"));
         assert!(md.contains("Matematik"));
 
         let csv = loaded.render_csv();

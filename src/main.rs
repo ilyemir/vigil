@@ -15,9 +15,9 @@ use std::path::PathBuf;
 
 #[derive(Parser)]
 #[command(
-    name = "kadran",
+    name = "vigil",
     version,
-    about = "Ultra-hafif Rust ders çalışma kronometresi, Flowmodoro motoru ve prosedürel DSP ses laboratuvarı"
+    about = "VIGIL: Lightweight Rust study chronometer with 5 HD pixel-art worlds, Flowmodoro engine, and procedural DSP sound mixer"
 )]
 struct Cli {
     /// Terminal (Braille kadran) arayüzünü başlatır
@@ -79,8 +79,8 @@ fn main() {
         let _audio = AudioEngine::new_silent();
         let _journal = Journal::load();
         let _p_dark = theme::ThemeKind::Knight.palette();
-        let _p_light = theme::ThemeKind::Cyberpunk.palette();
-        println!("kadran smoke-test: ok");
+        let _p_orbit = theme::ThemeKind::Orbit.palette();
+        println!("vigil smoke-test: ok");
         return;
     }
 
@@ -92,7 +92,7 @@ fn main() {
     match cli.command {
         Some(Commands::Tui) => {
             if let Err(e) = tui::run_tui() {
-                eprintln!("KADRAN TUI hatası: {e}");
+                eprintln!("VIGIL TUI hatası: {e}");
                 std::process::exit(1);
             }
         }
@@ -101,13 +101,13 @@ fn main() {
         Some(Commands::Export { format, out }) => run_export(format, out),
         None if cli.tui => {
             if let Err(e) = tui::run_tui() {
-                eprintln!("KADRAN TUI hatası: {e}");
+                eprintln!("VIGIL TUI hatası: {e}");
                 std::process::exit(1);
             }
         }
         None => {
             if let Err(e) = gui::run_gui_with_demo(cli.demo_shot) {
-                eprintln!("KADRAN GUI hatası: {e}");
+                eprintln!("VIGIL GUI hatası: {e}");
                 std::process::exit(1);
             }
         }
@@ -126,14 +126,14 @@ fn run_status(waybar: bool) {
             let state = if s.running { "ÇALIŞIYOR" } else { "DURAKLATILDI" };
             let flow = if s.deep_flow { " · ★ 1.25× Derin Akış" } else { "" };
             println!(
-                "KADRAN [{state}] {} · {} · {}{flow} · Saflık %{}",
+                "VIGIL [{state}] {} · {} · {}{flow} · Saflık %{}",
                 s.mode, s.subject, s.display_time, s.purity_percent
             );
         }
         None => {
             let today = Local::now().date_naive();
             println!(
-                "KADRAN [BEKLEMEDE] Bugün: {} / {} · Seri: {} gün",
+                "VIGIL [BEKLEMEDE] Bugün: {} / {} · Seri: {} gün",
                 format_duration_human_tr(journal.today_focus_secs(today)),
                 format_duration_human_tr(journal.daily_goal_mins() as u64 * 60),
                 journal.streak_days(today)
@@ -151,7 +151,7 @@ fn run_stats(days: usize) {
     let avg_purity = journal.average_purity_percent(Some(days as u32), today);
     let pct = ((today_secs as f64 / goal_secs.max(1) as f64) * 100.0).round() as u32;
 
-    println!("\x1b[1;33mKADRAN — Çalışma İstatistikleri\x1b[0m");
+    println!("\x1b[1;33mVIGIL: Çalışma İstatistikleri\x1b[0m");
     println!(
         "Bugün : {} / {} (%{pct})   Seri: {streak} gün   Ort. Saflık: %{avg_purity}",
         format_duration_human_tr(today_secs),

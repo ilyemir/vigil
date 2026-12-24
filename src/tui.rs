@@ -70,7 +70,7 @@ pub fn render_tui_frame(frame: &mut Frame<'_>, vm: &TuiViewModel) {
         .block(
             Block::default()
                 .title(Span::styled(
-                    format!(" KADRAN · {} ", vm.phase_label),
+                    format!(" VIGIL · {} ", vm.phase_label),
                     Style::default().fg(accent).add_modifier(Modifier::BOLD),
                 ))
                 .borders(Borders::ALL)
@@ -235,7 +235,7 @@ pub fn render_tui_frame(frame: &mut Frame<'_>, vm: &TuiViewModel) {
 
     let rows: Vec<Row> = if vm.laps.is_empty() {
         vec![Row::new(vec![
-            Cell::from("—"),
+            Cell::from("-"),
             Cell::from("Henüz tur yok"),
             Cell::from("[l] Tur Böl"),
         ])]
@@ -302,7 +302,7 @@ pub fn run_tui() -> io::Result<()> {
 
 fn run_tui_loop(terminal: &mut ratatui::DefaultTerminal) -> io::Result<()> {
     let mut engine = ChronometerEngine::default();
-    let audio = AudioEngine::new();
+    let mut audio = AudioEngine::new();
     let mut journal = Journal::load();
     let mut subj_idx = 0usize;
     let mut message = String::new();
@@ -338,7 +338,7 @@ fn run_tui_loop(terminal: &mut ratatui::DefaultTerminal) -> io::Result<()> {
                     }
                     audio.play_singing_bowl_chime();
                     let label = next_phase.label_tr();
-                    notify_desktop("KADRAN", &format!("Yeni aşama: {label}"));
+                    notify_desktop("VIGIL", &format!("Yeni aşama: {label}"));
                     set_msg(
                         &mut message,
                         &mut msg_until,
@@ -393,7 +393,7 @@ fn run_tui_loop(terminal: &mut ratatui::DefaultTerminal) -> io::Result<()> {
             .map(|(i, l)| {
                 let d = deltas[i];
                 let d_str = if engine.laps().len() == 1 {
-                    "—".into()
+                    "-".into()
                 } else if d < -0.05 {
                     format!("−{}", format_clock_tenths(d.abs()))
                 } else if d > 0.05 {
@@ -425,7 +425,7 @@ fn run_tui_loop(terminal: &mut ratatui::DefaultTerminal) -> io::Result<()> {
             today_secs: journal.today_focus_secs(today) + live_focus,
             goal_secs: journal.daily_goal_mins() as u64 * 60,
             streak_days: journal.streak_days(today),
-            soundscape_label: audio.mode().label_tr().into(),
+            soundscape_label: audio.active_summary_tr(),
             volume_percent: (audio.volume() * 100.0).round() as u8,
             laps: laps_vm,
             message: message.clone(),
@@ -527,12 +527,11 @@ fn run_tui_loop(terminal: &mut ratatui::DefaultTerminal) -> io::Result<()> {
                     }
                 }
                 KeyCode::Char('a') => {
-                    let next = audio.mode().next();
-                    audio.set_mode(next);
+                    let next = audio.cycle_quick_mix(crate::theme::ThemeKind::Knight);
                     set_msg(
                         &mut message,
                         &mut msg_until,
-                        format!("Ses ortamı: {}", next.label_tr()),
+                        format!("Ses ortamı: {next}"),
                         now,
                     );
                 }
@@ -697,7 +696,7 @@ mod tests {
             }
             text.push('\n');
         }
-        assert!(text.contains("KADRAN"));
+        assert!(text.contains("VIGIL"));
         assert!(text.contains("Algoritma & Rust"));
         assert!(text.contains("37:14.2"));
         assert!(text.contains("DERİN AKIŞ"));

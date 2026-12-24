@@ -1,8 +1,8 @@
 [package]
-name = "kadran"
-version = "0.1.0"
+name = "vigil"
+version = "0.2.0"
 edition = "2024"
-description = "Ultra-hafif Rust ders çalışma kronometresi, Flowmodoro motoru ve prosedürel DSP ses laboratuvarı"
+description = "VIGIL: Lightweight Rust study chronometer with 5 HD pixel-art worlds, Flowmodoro engine, multi-layer procedural DSP sound mixer, and Braille TUI"
 license = "MIT"
 
 [dependencies]

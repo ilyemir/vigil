@@ -10,7 +10,7 @@ pub enum ThemeKind {
     Cat,
     Cyberpunk,
     Station,
-    Library,
+    Orbit,
 }
 
 impl ThemeKind {
@@ -19,7 +19,7 @@ impl ThemeKind {
         Self::Cat,
         Self::Cyberpunk,
         Self::Station,
-        Self::Library,
+        Self::Orbit,
     ];
 
     pub fn next(self) -> Self {
@@ -33,7 +33,7 @@ impl ThemeKind {
             Self::Cat => "Kedi",
             Self::Cyberpunk => "Night City",
             Self::Station => "İstasyon",
-            Self::Library => "Kütüphane",
+            Self::Orbit => "Orbit",
         }
     }
 
@@ -44,7 +44,7 @@ impl ThemeKind {
             Self::Cat => "cat",
             Self::Cyberpunk => "cyberpunk",
             Self::Station => "station",
-            Self::Library => "library",
+            Self::Orbit => "orbit",
         }
     }
 
@@ -106,19 +106,19 @@ impl ThemeKind {
                 break_accent: hex("#E06C6C"),
                 scope_bg: hex("#0C1115"),
             },
-            Self::Library => Palette {
-                chassis: hex("#12100E"),
-                panel: hex("#1B1714"),
-                elevated: hex("#26201C"),
-                hairline: hex("#382F28"),
-                text_primary: hex("#ECE3D2"),
-                text_secondary: hex("#B2A493"),
-                text_muted: hex("#8A7D6E"),
-                accent_sweep: hex("#DBA24A"),
-                deep_flow: hex("#F5CD6A"),
-                rattrapante: hex("#82C287"),
-                break_accent: hex("#D46359"),
-                scope_bg: hex("#0D0B0A"),
+            Self::Orbit => Palette {
+                chassis: hex("#0C1016"),
+                panel: hex("#131822"),
+                elevated: hex("#1C2432"),
+                hairline: hex("#2C374A"),
+                text_primary: hex("#E7EDF5"),
+                text_secondary: hex("#A3B1C4"),
+                text_muted: hex("#7C8BA1"),
+                accent_sweep: hex("#5AC2C9"),
+                deep_flow: hex("#EAB661"),
+                rattrapante: hex("#79D49B"),
+                break_accent: hex("#E06C65"),
+                scope_bg: hex("#090C11"),
             },
         }
     }
@@ -244,6 +244,6 @@ mod tests {
             t = t.next();
         }
         assert_eq!(t, ThemeKind::Knight);
-        assert_eq!(seen, ["knight", "cat", "cyberpunk", "station", "library"]);
+        assert_eq!(seen, ["knight", "cat", "cyberpunk", "station", "orbit"]);
     }
 }
